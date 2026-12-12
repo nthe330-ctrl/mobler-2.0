@@ -45,7 +45,8 @@ export default function AuthBackdropVideo({ className }: { className: string }) 
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const base = portrait ? '/mobler-login-bg-portrait' : '/mobler-login-bg';
+  // BASE_URL, not '/': the apps are also served under a sub-path (GitHub Pages, /shop/).
+  const base = import.meta.env.BASE_URL + (portrait ? 'mobler-login-bg-portrait' : 'mobler-login-bg');
 
   return (
     /*
