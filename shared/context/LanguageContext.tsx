@@ -46,7 +46,7 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 /* Looked up by code, not by array index: the old `SUPPORTED_LANGUAGES[2]` silently
    points at a different language the moment anyone reorders this list. */
-export const DEFAULT_LANGUAGE: Language = 'vi';
+export const DEFAULT_LANGUAGE: Language = 'zh-TW';
 export const DEFAULT_LANGUAGE_OPTION: LanguageOption =
   SUPPORTED_LANGUAGES.find(l => l.code === DEFAULT_LANGUAGE) ?? SUPPORTED_LANGUAGES[0];
 
