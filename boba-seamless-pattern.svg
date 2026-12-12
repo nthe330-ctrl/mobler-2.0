@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 800 450">
+<defs>
+ <pattern id="p" width="400" height="300" patternUnits="userSpaceOnUse">
+  <rect width="400" height="300" fill="#51404f"/>
+  <g stroke="#392c39" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+   <!-- dome cup -->
+   <path d="M42 78 Q42 53 66 53 Q90 53 90 78 L85 88 H47Z" fill="#f5c7a3"/><path d="M47 87h38l-5 58q-14 13-28 0z" fill="#e7a979"/><path d="M48 120q18-8 37 0l-2 25q-16 12-31 0z" fill="#f0d0aa"/><circle cx="59" cy="139" r="4" fill="#654356"/><circle cx="73" cy="142" r="4" fill="#654356"/><path d="M66 51l8-28" fill="none" stroke="#f6cf70" stroke-width="6"/><path d="M44 88h42" fill="none" stroke="#fff0db" stroke-width="3"/>
+   <!-- bottle -->
+   <path d="M143 54h24v16q14 8 14 25v42q0 14-14 14h-24q-14 0-14-14V95q0-17 14-25z" fill="#b5d8dd"/><path d="M143 54h24v13h-24z" fill="#f6cf70"/><path d="M133 110h48v28q0 13-14 13h-20q-14 0-14-13z" fill="#d8a46f"/><circle cx="145" cy="137" r="4" fill="#624253"/><circle cx="158" cy="141" r="4" fill="#624253"/><circle cx="170" cy="136" r="4" fill="#624253"/><path d="M146 80q7-6 14 0" fill="none" stroke="#fff" stroke-width="4"/>
+   <!-- whipped cream drink -->
+   <path d="M230 88h62l-7 63q-24 18-48 0z" fill="#f6d780"/><path d="M237 86q-4-15 10-18 0-15 16-10 9-12 17 0 15-1 12 15 12 5 4 15z" fill="#fff1df"/><path d="M239 122q23-8 48 0l-2 28q-23 16-44 0z" fill="#be89ae"/><circle cx="250" cy="140" r="4" fill="#544054"/><circle cx="267" cy="145" r="4" fill="#544054"/><circle cx="280" cy="138" r="4" fill="#544054"/><path d="M263 71l13-37" fill="none" stroke="#e98e91" stroke-width="6"/>
+   <!-- goblet -->
+   <path d="M323 71h52q-2 31-26 39-24-8-26-39z" fill="#b9d8df"/><path d="M330 87q19 8 38 0l-3 20q-17 13-33 0z" fill="#e6a977"/><path d="M349 110v24m-16 6h32" fill="none" stroke="#b9d8df" stroke-width="6"/><circle cx="339" cy="101" r="3.5" fill="#624253"/><circle cx="352" cy="105" r="3.5" fill="#624253"/><circle cx="364" cy="100" r="3.5" fill="#624253"/>
+   <!-- tumbler bottom row -->
+   <path d="M106 197h62l-7 61q-24 18-48 0z" fill="#ef9ca6"/><path d="M113 225q22-9 47 0l-3 31q-21 14-42 0z" fill="#f3d389"/><path d="M122 196l-5-30m25 30 6-37" fill="none" stroke="#f3d389" stroke-width="5"/><circle cx="122" cy="246" r="4" fill="#684456"/><circle cx="139" cy="251" r="4" fill="#684456"/><circle cx="153" cy="245" r="4" fill="#684456"/><path d="M112 198h50" fill="none" stroke="#fff0dd" stroke-width="3"/>
+   <!-- cup with straw -->
+   <path d="M216 205h60l-8 55q-22 14-44 0z" fill="#c1dce0"/><path d="M222 231q21-8 48 0l-3 28q-22 12-42 0z" fill="#ba89ac"/><path d="M243 205l13-39" fill="none" stroke="#ef9ca6" stroke-width="6"/><circle cx="231" cy="248" r="4" fill="#594052"/><circle cx="247" cy="252" r="4" fill="#594052"/><circle cx="261" cy="247" r="4" fill="#594052"/>
+   <!-- pearls plate -->
+   <ellipse cx="342" cy="239" rx="36" ry="15" fill="#e9c8aa"/><ellipse cx="342" cy="235" rx="30" ry="10" fill="#f4e3d3"/><circle cx="326" cy="234" r="6" fill="#e9979f"/><circle cx="340" cy="231" r="6" fill="#efca70"/><circle cx="354" cy="236" r="6" fill="#b38ab4"/><circle cx="335" cy="241" r="5" fill="#a56f66"/><circle cx="359" cy="229" r="5" fill="#e6a879"/>
+   <!-- hearts, pearls, droplets -->
+   <path d="M34 200 C22 190 9 204 34 223 C59 204 46 190 34 200Z" fill="#ef9ca6"/><path d="M192 179q10-18 20 0 0 13-10 19-10-6-10-19z" fill="#b8dce0"/><circle cx="70" cy="233" r="7" fill="#e9bb68"/><circle cx="84" cy="201" r="5" fill="#b48db2"/><circle cx="189" cy="244" r="6" fill="#e9989f"/><circle cx="299" cy="187" r="5" fill="#edbf6b"/><path d="M296 222 C284 212 272 226 296 243 C320 226 308 212 296 222Z" fill="#b78db5"/>
+   <!-- BOBA badge -->
+   <rect x="18" y="263" width="83" height="27" rx="9" fill="#38283c"/><text x="59.5" y="282" text-anchor="middle" font-family="Trebuchet MS,Arial,sans-serif" font-size="16" font-weight="900" letter-spacing="2" fill="#fff6ee" stroke="none">BOBA</text>
+  </g>
+ </pattern>
+</defs>
+<rect width="800" height="450" fill="url(#p)"/>
+</svg>

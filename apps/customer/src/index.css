@@ -1,0 +1,282 @@
+@import "tailwindcss";
+/* Brand palette + the glass surface used by the floating bottom bar. */
+@import "../../../shared/styles/glass.css";
+@source "../../../shared";
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Hide scrollbar utility */
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15); /* 85% transparent white, close to background */
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Fallback for Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+
+/* ============================================================================
+   Customer sign-in screen
+   ----------------------------------------------------------------------------
+   The customer app has light and dark themes (the shop app does not), so every
+   surface here is driven by the .light-theme / .dark-theme classes ThemeContext
+   already puts on <html>. Brand rule: light is red-dominant, dark is
+   brown-dominant with the gold accent.
+
+   Two background tiles rather than one recoloured by CSS: a filter on a
+   full-screen layer is expensive and washes the artwork out. Both are seamless
+   patterns composed from the same cut stickers, so nothing is ever clipped at a
+   repeat and they can be drawn small enough to stay quiet behind the card.
+   ========================================================================== */
+
+.cauth-scene {
+  background: #f6ecec;
+}
+.dark-theme .cauth-scene {
+  background: #0d0a08;
+}
+
+.cauth-backdrop,
+.cauth-shade {
+  position: fixed;          /* pinned to the viewport: the register form is taller than the
+                               screen, and an absolute layer would stretch and zoom with it */
+  inset: -2%;
+  pointer-events: none;
+}
+
+/* The still frame behind the video. It is the SAME frame the clip starts and ends on,
+   so there is no jump when the video takes over — and when the video never runs
+   (autoplay refused, data saver, reduced motion) this is simply the background. */
+.cauth-backdrop {
+  z-index: -3;
+  background-image: url('/mobler-login-bg.webp');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* The poster has to follow the video, or a phone paints the landscape still frame for
+   a moment and then cuts to the portrait clip. Same breakpoint as the component. */
+@media (max-aspect-ratio: 3/4) {
+  .cauth-backdrop { background-image: url('/mobler-login-bg-portrait.webp'); }
+}
+
+.cauth-video {
+  position: fixed;
+  inset: -2%;
+  z-index: -2;
+  width: 104%;
+  height: 104%;
+  /* Tailwind's preflight caps every <video> at max-width:100%, which silently held this
+     layer 58px narrower than the poster behind it — a visible seam down the right edge
+     once the artwork had a bright side. The layer is deliberately oversized, so opt out. */
+  max-width: none;
+  object-fit: cover;     /* portrait phones crop the sides; the cup is centred, so it stays */
+  object-position: center;
+  pointer-events: none;
+}
+
+/* The clip is bright cream, so dark mode dims it at the source as well as under the
+   shade — a shade alone would have to be near-opaque to carry white text, and that
+   would hide the video it is covering. */
+.dark-theme .cauth-video {
+  filter: brightness(.42) saturate(.85);
+}
+.dark-theme .cauth-backdrop {
+  filter: brightness(.42) saturate(.85);
+}
+
+/* The shade is what buys readability. Light mode keeps the brand red but lifts the
+   centre so the card reads; dark mode leans brown and goes heavier, because white
+   text on a lit pattern is the worst case. */
+/* The shade is what buys readability, and over footage it has a second job: stay out
+   of the picture. The old wine wash was tuned for a flat pattern and turned this
+   cream-and-gold scene dusty pink, so it is now a warm espresso brown — dark where the
+   white heading and the dock labels sit, nearly clear across the middle third where the
+   card covers the frame anyway. */
+.cauth-shade {
+  z-index: -1;
+  background: linear-gradient(180deg,
+    rgba(42, 25, 16, .80) 0%,
+    rgba(42, 25, 16, .60) 24%,
+    rgba(42, 25, 16, .16) 48%,
+    rgba(36, 21, 13, .58) 74%,
+    rgba(36, 21, 13, .88) 100%);
+}
+.dark-theme .cauth-shade {
+  background: linear-gradient(180deg,
+    rgba(10, 8, 7, .80) 0%,
+    rgba(16, 13, 11, .66) 28%,
+    rgba(22, 18, 16, .52) 52%,
+    rgba(10, 8, 7, .78) 100%);
+}
+
+.cauth-card {
+  background: linear-gradient(145deg, rgba(255,255,255,.93), rgba(255,255,255,.82));
+  border: 1px solid rgba(255,255,255,.8);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 24px 70px rgba(54,14,25,.28);
+}
+.dark-theme .cauth-card {
+  background: linear-gradient(145deg, rgba(31,25,21,.90), rgba(22,18,16,.84));
+  border: 1px solid rgba(212,175,55,.22);   /* a thin gold hairline, the dark-mode accent */
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 24px 70px rgba(0,0,0,.6);
+}
+
+.cauth-chip {
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.34);
+}
+.dark-theme .cauth-chip {
+  background: rgba(255,255,255,.07);
+  border: 1px solid rgba(212,175,55,.2);
+}
+
+/* Floating cut-outs — the same artwork pieces as the shop screen. In dark mode they
+   are dimmed rather than swapped for a second set of files: they are small and
+   already sit behind a heavy shade, so a filter here is cheap and invisible. */
+.cboba {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  transform: translate3d(calc(var(--mx, 0px) * var(--d)), calc(var(--my, 0px) * var(--d)), 0);
+  transition: transform .45s cubic-bezier(.22, 1, .36, 1);
+}
+.cboba::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: center / contain no-repeat var(--img);
+  animation: cboba-drift var(--dur, 8s) ease-in-out var(--delay, 0s) infinite;
+  filter: drop-shadow(0 14px 22px rgba(58, 14, 20, .34));
+  will-change: transform;
+}
+.dark-theme .cboba::before {
+  filter: brightness(.6) saturate(.6) drop-shadow(0 14px 22px rgba(0, 0, 0, .55));
+}
+
+@keyframes cboba-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  33%      { transform: translate3d(5px, -16px, 0) rotate(1.6deg); }
+  66%      { transform: translate3d(-4px, -8px, 0) rotate(-1.2deg); }
+}
+.cboba-near { --d: 1;   opacity: .96; }
+.cboba-mid  { --d: .62; opacity: .88; }
+.cboba-far  { --d: .3;  opacity: .7; }
+
+/* Positions keep the centre column clear — the card is max 420px wide and centred. */
+.cboba-1 { --img: url('/boba/boba-cup-face.webp');    width: 176px; height: 352px; top: 15%;   left: 4%;   --dur: 9s;   --delay: -1s; }
+.cboba-2 { --img: url('/boba/boba-cup-sundae.webp');  width: 140px; height: 291px; top: 9%;    right: 5%;  --dur: 10s;  --delay: -3s; }
+.cboba-3 { --img: url('/boba/boba-cup-caramel.webp'); width: 124px; height: 210px; bottom: 14%; left: 8%;  --dur: 8.5s; --delay: -5s; }
+.cboba-4 { --img: url('/boba/boba-pearls-bowl.webp'); width: 138px; height: 104px; bottom: 20%; right: 6%; --dur: 7.5s; --delay: -2s; }
+.cboba-5 { --img: url('/boba/boba-strawberry.webp');  width:  52px; height:  54px; top: 31%;   right: 17%; --dur: 6s;   --delay: -1.5s; }
+.cboba-6 { --img: url('/boba/boba-leaf.webp');        width:  70px; height:  46px; top: 68%;   right: 20%; --dur: 6.5s; --delay: -3.5s; }
+.cboba-7 { --img: url('/boba/boba-pearl.webp');       width:  34px; height:  34px; top: 23%;   left: 23%;  --dur: 5.5s; --delay: -2.2s; }
+
+@media (max-width: 1100px) {
+  .cboba-1, .cboba-2 { display: none; }
+}
+
+/* Phone: keep three small pieces in the header band, clear of the card and the
+   submit button, and shrink the pattern so a cup keeps the share of the screen it
+   has on desktop instead of being blown up. */
+@media (max-width: 680px) {
+  .cboba-3, .cboba-4 { display: none; }
+  .cboba-5 { top: 6%;  right: 5%; width: 62px; height: 64px; }
+  .cboba-6 { top: 11%; left: 4%; right: auto; width: 80px; height: 53px; }
+  .cboba-7 { top: 3%;  left: 33%; width: 40px; height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Someone who asked the system for less motion gets the still frame, not a loop
+     playing behind their password field. The poster is already there underneath. */
+  .cauth-video { display: none; }
+  .cboba { transition: none; transform: none; }
+  .cboba::before { animation: none; }
+}
+
+/* The "+N điểm" marker that lifts off the rank bar when points land. Wrapped in
+   motion-safe in the markup, so reduced-motion users simply see it appear and go. */
+@keyframes rankPointsFloat {
+  0%   { opacity: 0; transform: translateY(6px); }
+  18%  { opacity: 1; transform: translateY(0); }
+  70%  { opacity: 1; transform: translateY(-6px); }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+/* ==========================================================================
+   App backdrop (light mode only) — the same blurred coffee artwork the shop
+   dashboard uses. Dark mode keeps its own gradient: the artwork is cream, and
+   dimming it far enough for dark mode would leave nothing worth downloading.
+
+   The blur is baked into the file rather than applied with `filter: blur()`,
+   which would be re-rasterised on every repaint. Having no fine detail left, it
+   compresses to 5 KB and upscales to any screen without showing it.
+
+   The veil above it is what keeps cards and body text readable over the artwork.
+   This element does not scroll — <main> inside it does — so no fixed layer is needed.
+   ========================================================================== */
+.cust-app-bg {
+  background-color: #f7f4ef;
+  background-image:
+    linear-gradient(rgba(252, 250, 247, .62), rgba(252, 250, 247, .62)),
+    url('/mobler-app-bg.webp');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* Desktop: the clip puts its subject on the RIGHT and the sign-in card sits on the LEFT,
+   so the shade turns horizontal. Darkening the whole frame vertically (what phones need,
+   where the portrait clip runs behind centred text) would dim the glass that the layout
+   is built around. Here the left is covered for the heading, and the right is left alone. */
+@media (min-width: 1024px) {
+  .cauth-shade {
+    /* Two layers. The horizontal one covers the heading and card on the left and fades
+       out before the glass. The vertical one is a band under the floating dock, whose
+       white labels run across the full width and would otherwise sit on the bright half. */
+    background:
+      linear-gradient(180deg,
+        rgba(42, 25, 16, .30) 0%,
+        rgba(42, 25, 16, 0) 16%,
+        rgba(42, 25, 16, 0) 58%,
+        rgba(36, 21, 13, .62) 84%,
+        rgba(36, 21, 13, .84) 100%),
+      linear-gradient(90deg,
+        rgba(42, 25, 16, .74) 0%,
+        rgba(42, 25, 16, .60) 32%,
+        rgba(42, 25, 16, .24) 56%,
+        rgba(42, 25, 16, .04) 72%,
+        rgba(42, 25, 16, 0) 100%);
+  }
+}

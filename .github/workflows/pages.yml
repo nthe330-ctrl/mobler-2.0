@@ -1,0 +1,54 @@
+# Builds the customer app (site root) and the shop app (/shop/) for GitHub Pages.
+# Pages is static only: the apps call the backend at the repository variable API_URL
+# (Settings → Secrets and variables → Actions → Variables), e.g. https://mobler-api.onrender.com
+name: Deploy apps to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: ${{ vars.API_URL }}
+      # Never inline a Maps key into a public bundle; the apps fall back to MapLibre.
+      GOOGLE_MAPS_PLATFORM_KEY: ''
+      VITE_GOOGLE_MAPS_API_KEY: ''
+      BASE: /${{ github.event.repository.name }}/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vite build --config apps/customer/vite.config.ts --base "$BASE"
+      - run: npx vite build --config apps/shop/vite.config.ts --base "${BASE}shop/"
+      - run: |
+          mkdir -p _site/shop
+          cp -r apps/customer/dist/. _site/
+          cp -r apps/shop/dist/. _site/shop/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

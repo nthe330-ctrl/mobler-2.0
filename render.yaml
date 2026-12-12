@@ -1,0 +1,28 @@
+# Render Blueprint for the test backend (New → Blueprint → pick this repo).
+# Free plan: sleeps after ~15 min idle, and the disk is wiped on every deploy, so test
+# data resets to the seeded demo accounts each time. Fine for testing, not for real users.
+services:
+  - type: web
+    name: mobler-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    # --include=dev: tsx lives in devDependencies and NODE_ENV=production would skip it.
+    buildCommand: cd .. && npm ci --include=dev && cd backend && npx tsx scripts/seed-demo.ts
+    startCommand: npx tsx server.ts
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: data-demo
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false   # set to https://<your-github-username>.github.io
+      - key: PUBLIC_API_URL
+        sync: false   # set to this service's own https://….onrender.com URL
+      - key: GEMINI_API_KEY
+        value: ''     # public test traffic must not spend AI credit
+      - key: LOCALITY_DEV_MOCK
+        value: 'false'
