@@ -8,14 +8,14 @@ services:
     plan: free
     rootDir: backend
     # --include=dev: tsx lives in devDependencies and NODE_ENV=production would skip it.
-    buildCommand: cd .. && npm ci --include=dev && cd backend && npx tsx scripts/seed-demo.ts
+    buildCommand: cd .. && npm ci --include=dev  # real data is not in git; an empty DATA_DIR gets the built-in demo seed
     startCommand: npx tsx server.ts
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATA_DIR
-        value: data-demo
+        value: data-render
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
