@@ -9,6 +9,7 @@ import AnalyticsView from './components/dashboard/AnalyticsView';
 import ReviewsManagerView from './components/dashboard/ReviewsManagerView';
 import LiveBookingsView from './views/LiveBookingsView';
 import PosView from './components/dashboard/PosView';
+import StaffView from './components/dashboard/StaffView';
 import ShopProfileView from './views/ShopProfileView';
 import ShopAuthScreen from './views/ShopAuthScreen';
 import { useShopI18n } from './i18n/useShopI18n';
@@ -63,6 +64,8 @@ export default function App() {
         return <CustomerInsightsView />;
       case 'reviews':
         return <ReviewsManagerView />;
+      case 'staff':
+        return <StaffView key={activeShop.id} />;
       case 'profile':
         return <ShopProfileView shop={activeShop} />;
     }

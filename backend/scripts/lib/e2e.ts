@@ -38,10 +38,10 @@ export async function run(port: number, body: (call: Call) => Promise<void>) {
   let log = '';
   server.stdout.on('data', d => (log += d));
   server.stderr.on('data', d => (log += d));
-  const call: Call = async (method, url, reqBody, token) => {
+  const call: Call = async (method, url, reqBody, token, extraHeaders) => {
     const res = await fetch(base + url, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(extraHeaders || {}) },
       body: reqBody !== undefined ? JSON.stringify(reqBody) : undefined
     });
     return { status: res.status, data: (await res.json().catch(() => ({}))) as any };
@@ -65,7 +65,7 @@ export async function run(port: number, body: (call: Call) => Promise<void>) {
   process.exit(failed ? 1 : 0);
 }
 
-export type Call = (method: string, url: string, body?: unknown, token?: string) => Promise<{ status: number; data: any }>;
+export type Call = (method: string, url: string, body?: unknown, token?: string, headers?: Record<string, string>) => Promise<{ status: number; data: any }>;
 
 let seq = 0;
 /** Registers a shop and returns its token and shop id. Phones must be unique per run. */

@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { LayoutGrid, Coffee, BarChart3, Star, Store, Menu as MenuIcon, X, Users, Ticket, LogOut, CalendarCheck, Receipt } from 'lucide-react';
+import { LayoutGrid, Coffee, BarChart3, Star, Store, Menu as MenuIcon, X, Users, Ticket, LogOut, CalendarCheck, Receipt, UserCog } from 'lucide-react';
 import { CoffeeShop } from '@shared/types';
 import { useShopI18n } from '../../i18n/useShopI18n';
 import LanguagePicker from '@shared/components/LanguagePicker';
 import ShopCurrencyPicker from './ShopCurrencyPicker';
 import ShopNotificationBell from './NotificationBell';
 
-export type DashboardView = 'bookings' | 'pos' | 'overview' | 'menu' | 'vouchers' | 'analytics' | 'customers' | 'reviews' | 'profile';
+export type DashboardView = 'bookings' | 'pos' | 'overview' | 'menu' | 'vouchers' | 'analytics' | 'customers' | 'reviews' | 'staff' | 'profile';
 
 
 
@@ -38,6 +38,7 @@ export default function DashboardLayout({ currentView, onNavigate, shop, shops, 
     { id: 'analytics', icon: <BarChart3 size={20} />, label: t('shop.nav.analytics') },
     { id: 'customers', icon: <Users size={20} />, label: t('shop.nav.customers') },
     { id: 'reviews', icon: <Star size={20} />, label: t('shop.nav.reviews') },
+    { id: 'staff', icon: <UserCog size={20} />, label: t('shop.nav.staff') },
     { id: 'profile', icon: <Store size={20} />, label: t('shop.nav.profile') },
   ] as const;
 

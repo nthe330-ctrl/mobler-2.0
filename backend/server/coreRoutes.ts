@@ -1,6 +1,6 @@
 import { Express, Request, Response } from 'express';
 import nodeCrypto from 'node:crypto';
-import { db, isSettledOrder, UserRecord, OrderRecord, BookingRecord, DEFAULT_SLOT_DURATION_MIN } from './db';
+import { db, isSettledOrder, ORDER_TRANSITIONS, UserRecord, OrderRecord, BookingRecord, DEFAULT_SLOT_DURATION_MIN } from './db';
 import {
   AuthRequest,
   authenticateToken,
@@ -17,6 +17,7 @@ import {
 import { publish, topics, issueTicket, streamHandler, realtimeStats } from './realtime';
 import { storage, isOwnUploadUrl } from './storage';
 import { consumeShopVoucher, isSafeImage, publicMenu, registerShopDataRoutes, shopVouchersAsRecords } from './shopData';
+import { audit, registerStaffRoutes, staffAllowed } from './staff';
 import { DEFAULT_CURRENCY, isCurrencyCode, toCurrencyCode } from '../../shared/currency';
 import type { ShopErrorCode } from '../../shared/apiErrors';
 import { getUserAchievements, syncUserAchievements, getShopLoyalty, expireAndListWalletVouchers, PersonalVoucher } from './achievements';
@@ -942,7 +943,7 @@ export function registerCoreRoutes(app: Express) {
           // Stamped at creation, never looked up later: this is what keeps a shop's
           // currency change from silently restating the value of past orders.
           currency_code: toCurrencyCode(shop.currency_code),
-          order_code: `MOBLER-ORD-${Math.floor(1000 + Math.random() * 9000)}`,
+          order_code: db.nextOrderCode(shop.id, 'MOBLER-ORD'),
           shop_id: shop.id,
           shop_name: shop.name,
           user_id: booking.user_id,
@@ -1023,7 +1024,7 @@ export function registerCoreRoutes(app: Express) {
     // A cancelled reservation cannot leave its unpaid pre-order in shop revenue.
     for (const order of db.getOrdersByShopId(booking.shop_id)) {
       if (order.booking_id !== booking.id || isSettledOrder(order)) continue;
-      const cancelledOrder = db.updateOrderStatus(order.id, 'cancelled');
+      const cancelledOrder = db.updateOrderStatus(order.id, 'cancelled', `customer:${req.user!.userId}`, 'booking cancelled');
       if (cancelledOrder) publish([topics.user(booking.user_id)], 'order', { action: 'updated', order: cancelledOrder });
     }
     broadcastBooking('updated', updated!);
@@ -1179,7 +1180,7 @@ export function registerCoreRoutes(app: Express) {
       // Stamped at creation, never looked up later: this is what keeps a shop's currency
       // change from silently restating the value of past orders.
       currency_code: toCurrencyCode(shop.currency_code),
-      order_code: `MOBLER-ORD-${Math.floor(1000 + Math.random() * 9000)}`,
+      order_code: db.nextOrderCode(shop.id, 'MOBLER-ORD'),
       shop_id,
       shop_name: shop.name,
       user_id: req.user!.userId,
@@ -1278,6 +1279,7 @@ export function registerCoreRoutes(app: Express) {
 
   // ==================== SHOP APP (merchant) API ====================
   registerShopDataRoutes(app);
+  registerStaffRoutes(app);
 
   const shopOnly = [authenticateToken, requireAccount('shop')] as const;
 
@@ -1724,7 +1726,7 @@ export function registerCoreRoutes(app: Express) {
       return res.json({ message: 'Thanh toán đã được ghi nhận trước đó', booking, order, already_paid: true });
     }
 
-    const paidOrder = db.updateOrderStatus(order.id, 'paid')!;
+    const paidOrder = db.updateOrderStatus(order.id, 'paid', `shop:${req.user!.userId}`)!;
     const paidBooking = db.updateBooking(booking.id, {
       payment_status: booking.payment_method === 'at_store' ? 'paid_at_store' : 'paid_online'
     })!;
@@ -1766,7 +1768,27 @@ export function registerCoreRoutes(app: Express) {
     if (!['pending', 'preparing', 'served', 'paid', 'cancelled'].includes(status)) {
       return res.status(400).json({ error: 'Trạng thái đơn không hợp lệ', code: 'ORDER_STATUS_INVALID' });
     }
-    const updated = db.updateOrderStatus(order.id, status);
+    // A repeated tap (e.g. "paid" twice) is answered with the order as it is, changing nothing.
+    if (order.status === status) return res.json({ message: 'Đơn đã ở trạng thái này', order, unchanged: true });
+    if (!ORDER_TRANSITIONS[order.status].includes(status)) {
+      return res.status(409).json({
+        error: `Không thể chuyển đơn từ "${order.status}" sang "${status}"`,
+        code: 'ORDER_BAD_TRANSITION',
+        detail: { from: order.status, to: status },
+        order
+      });
+    }
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    if (status === 'cancelled' && !reason) {
+      return res.status(400).json({ error: 'Vui lòng nhập lý do hủy đơn', code: 'ORDER_CANCEL_REASON_REQUIRED' });
+    }
+    const staff = staffAllowed(req, res, order.shop_id, status === 'paid' ? 'order.pay' : status === 'cancelled' ? 'order.cancel' : 'order.progress');
+    if (staff === false) return;
+    const by = staff ? `staff:${staff.id}` : `shop:${req.user!.userId}`;
+    const updated = db.updateOrderStatus(order.id, status, by, reason || undefined);
+    if (status === 'paid' || status === 'cancelled') {
+      audit(req, order.shop_id, staff, { action: `order.${status}`, entity: 'order', entity_id: order.id, reason: reason || undefined, before: { status: updated!.status_history!.at(-1)!.from, total: order.total }, after: { status } });
+    }
     publish([topics.user(order.user_id)], 'order', { action: 'updated', order: updated });
     res.json({ message: 'Đã cập nhật trạng thái đơn hàng', order: updated });
   });

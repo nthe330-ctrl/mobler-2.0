@@ -24,6 +24,8 @@ export function apiBaseUrl(): string {
 export class HttpClient {
   private token: string | null = null;
   private onUnauthorized?: () => void;
+  /** Sent on every request while set — e.g. the till's staff session. */
+  private extraHeaders: Record<string, string> = {};
 
   constructor(private readonly tokenKey: string) {
     try {
@@ -31,6 +33,11 @@ export class HttpClient {
     } catch {
       // storage unavailable (private mode) — keep token in memory only
     }
+  }
+
+  setHeader(name: string, value: string | null) {
+    if (value) this.extraHeaders[name] = value;
+    else delete this.extraHeaders[name];
   }
 
   setUnauthorizedHandler(handler: () => void) {
@@ -54,6 +61,7 @@ export class HttpClient {
   async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      ...this.extraHeaders,
       ...((options.headers as Record<string, string>) || {})
     };
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
@@ -68,7 +76,8 @@ export class HttpClient {
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (res.status === 401 && this.token) {
+      // An expired staff PIN session is not the account's: the device stays signed in.
+      if (res.status === 401 && this.token && data?.code !== 'STAFF_SESSION_INVALID') {
         this.setToken(null);
         this.onUnauthorized?.();
       }

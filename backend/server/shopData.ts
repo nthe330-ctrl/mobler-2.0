@@ -8,6 +8,7 @@ import { AuthRequest, authenticateToken, requireAccount, requireShopAccess } fro
 import { publish, topics } from './realtime';
 import { isActiveBooking } from '../../shared/booking';
 import { storage } from './storage';
+import { audit, staffAllowed } from './staff';
 
 /**
  * Data that belongs to one shop and is created by its owner in the shop app:
@@ -228,12 +229,14 @@ export function registerShopDataRoutes(app: Express) {
     }
     const method = ['cash', 'card', 'momo', 'vnpay'].includes(req.body?.payment_method) ? req.body.payment_method : 'cash';
     const paid = req.body?.paid === true;
+    const staff = staffAllowed(req, res, shop.id, paid ? 'order.pay' : 'order.create');
+    if (staff === false) return;
     const table = typeof req.body?.table_id === 'string' ? db.getRawDb().tables.find(t => t.shop_id === shop.id && t.id === req.body.table_id) : undefined;
     const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
     const order: OrderRecord = {
       id: `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
       currency_code: toCurrencyCode(shop.currency_code),
-      order_code: `MOBLER-POS-${Math.floor(1000 + Math.random() * 9000)}`,
+      order_code: db.nextOrderCode(shop.id, 'MOBLER-POS'),
       shop_id: shop.id,
       shop_name: shop.name,
       source: 'walk_in',
@@ -247,9 +250,11 @@ export function registerShopDataRoutes(app: Express) {
       status: paid ? 'paid' : 'pending',
       payment_method: method,
       payment_status: paid ? 'paid' : 'pending',
+      ...(staff ? { staff_id: staff.id, staff_name: staff.name } : {}),
       created_at: new Date().toISOString()
     };
     db.createOrder(order);
+    if (paid) audit(req, shop.id, staff, { action: 'order.paid', entity: 'order', entity_id: order.id, after: { status: 'paid', total: order.total, method } });
     publish([topics.shop(shop.id)], 'order', { action: 'created', order });
     res.status(201).json({ order });
   });

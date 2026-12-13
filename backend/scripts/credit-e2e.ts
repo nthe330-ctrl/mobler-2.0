@@ -23,7 +23,7 @@ delete process.env.CREDIT_SCORE_ENFORCE;
 
 const express = (await import('express')).default;
 const { registerCoreRoutes } = await import('../server/coreRoutes');
-const { db, migrateDatabase } = await import('../server/db');
+const { db, migrateDatabase, SCHEMA_VERSION } = await import('../server/db');
 const { clockForShop } = await import('../server/clock');
 const { releaseExpiredHolds } = await import('../server/noShow');
 const C = await import('../../shared/creditScore');
@@ -71,7 +71,7 @@ check('lock scope "free" lets prepaid through', C.creditBlock(s, 'prepaid', t0, 
 check('lock expires', C.creditBlock({ ...s, score: 60 }, 'free', t0 + 31 * DAY, on) === null);
 check('prepaid / deposit never scored', !C.creditApplies('prepaid') && !C.creditApplies('deposit_light') && C.creditApplies('free'));
 const mig = migrateDatabase({ schema_version: 8, users: [{ id: 'u', account_type: 'customer' }, { id: 's', account_type: 'shop' }], shops: [], bookings: [] }).db as any;
-check('migration v9: existing customers start at 100, shops untouched', mig.users[0].credit?.score === 100 && !mig.users[1].credit && mig.schema_version === 10);
+check('migration v9: existing customers start at 100, shops untouched', mig.users[0].credit?.score === 100 && !mig.users[1].credit && mig.schema_version === SCHEMA_VERSION);
 
 // ---------- through the server ----------
 const app = express();

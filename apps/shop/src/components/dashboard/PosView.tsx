@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Minus, Plus, Printer } from 'lucide-react';
+import { Minus, Plus, Printer, UserRound } from 'lucide-react';
 import { useShopCollection } from '../../hooks/useShopCollection';
 import { useMoney } from '../../hooks/useMoney';
 import { useShopI18n } from '../../i18n/useShopI18n';
 import { useApiError } from '../../i18n/apiError';
-import { http, shopApi } from '../../services/shopApi';
+import { http, shopApi, StaffMember } from '../../services/shopApi';
 import { MenuItem } from '../../types/dashboard';
 import type { AvailabilityTable } from '@shared/booking';
 
@@ -13,6 +13,69 @@ interface Line { key: string; product_id: string; size?: string; name: string; p
 interface PosOrder { id: string; source?: 'walk_in'; order_code: string; table_id?: string; booking_id?: string; items: { name: string; price: number; quantity: number }[]; total: number; currency_code?: string; status: string; payment_method: Method; created_at: string }
 
 const METHODS: Method[] = ['cash', 'card', 'momo', 'vnpay'];
+const STAFF_HEADER = 'X-Staff-Session';
+const sessionKey = (shopId: string) => `mobler_staff_session:${shopId}`;
+type TillUser = { session: string; staff: StaffMember };
+
+function readTillUser(shopId: string): TillUser | null {
+  try { return JSON.parse(sessionStorage.getItem(sessionKey(shopId)) || 'null'); } catch { return null; }
+}
+function writeTillUser(shopId: string, u: TillUser | null) {
+  try { if (u) sessionStorage.setItem(sessionKey(shopId), JSON.stringify(u)); else sessionStorage.removeItem(sessionKey(shopId)); } catch { /* private mode: session lives in memory only */ }
+}
+
+/** "Who is at the till?" — staff list, then a PIN pad. Shown only once the shop has staff. */
+function PinGate({ shopId, staff, onSignedIn }: { shopId: string; staff: StaffMember[]; onSignedIn: (u: TillUser) => void }) {
+  const { t, tf } = useShopI18n();
+  const apiError = useApiError();
+  const [who, setWho] = useState<StaffMember | null>(null);
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (!who || busy) return;
+    setBusy(true);
+    setError('');
+    try { onSignedIn(await shopApi.staffLogin(shopId, who.id, pin)); } catch (e) { setError(apiError(e)); setPin(''); } finally { setBusy(false); }
+  };
+  const key = 'rounded-xl bg-gray-100 hover:bg-gray-200 text-xl font-bold min-h-[56px]';
+  return (
+    <div className="mx-auto max-w-sm rounded-xl border border-gray-200 bg-white p-5 flex flex-col gap-4">
+      {!who ? (
+        <>
+          <h2 className="font-bold text-gray-900">{t('shop.pos.who')}</h2>
+          <ul className="grid grid-cols-2 gap-2">
+            {staff.map(s => (
+              <li key={s.id}>
+                <button onClick={() => setWho(s)} className="w-full rounded-xl border border-gray-200 p-3 text-left min-h-[56px]">
+                  <span className="block font-bold text-sm">{s.name}</span>
+                  <span className="block text-xs text-gray-500">{t(`shop.staff.role.${s.role}`)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <form onSubmit={e => { e.preventDefault(); submit(); }} className="flex flex-col gap-3">
+          <h2 className="font-bold text-gray-900">{tf('shop.pos.enterPin', { name: who.name })}</h2>
+          <input aria-label={t('shop.staff.pin')} type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={6}
+            value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
+            className="rounded-xl border border-gray-200 px-3 py-3 text-center text-2xl tracking-[0.5em] min-h-[56px]" />
+          <div className="grid grid-cols-3 gap-2">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(d => (
+              <button type="button" key={d} onClick={() => setPin(p => (p + d).slice(0, 6))} className={key}>{d}</button>
+            ))}
+            <button type="button" onClick={() => { setWho(null); setPin(''); setError(''); }} className="rounded-xl bg-gray-100 text-sm font-bold min-h-[56px]">{t('shop.pos.back')}</button>
+            <button type="button" onClick={() => setPin(p => (p + '0').slice(0, 6))} className={key}>0</button>
+            <button type="button" aria-label="⌫" onClick={() => setPin(p => p.slice(0, -1))} className={key}>⌫</button>
+          </div>
+          {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+          <button disabled={busy || pin.length < 4} className="rounded-xl bg-red-600 disabled:opacity-40 text-white font-bold min-h-[52px]">{t('shop.pos.signIn')}</button>
+        </form>
+      )}
+    </div>
+  );
+}
 
 /**
  * The till. Prices shown here are only a preview: the server re-prices every line from
@@ -31,14 +94,29 @@ export default function PosView() {
   const [receipt, setReceipt] = useState<PosOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [staff, setStaff] = useState<StaffMember[] | null>(null);
+  const [tillUser, setTillUser] = useState<TillUser | null>(null);
+
+  // The staff session is sent only while the till is on screen; dashboard screens act as the owner.
+  useEffect(() => {
+    if (!shopId) return;
+    const saved = readTillUser(shopId);
+    setTillUser(saved);
+    shopApi.listStaff(shopId).then(r => setStaff(r.staff.filter(s => s.active))).catch(() => setStaff([]));
+    return () => http.setHeader(STAFF_HEADER, null);
+  }, [shopId]);
+  useEffect(() => { http.setHeader(STAFF_HEADER, tillUser?.session ?? null); }, [tillUser]);
+  const signOut = useCallback(() => { if (shopId) writeTillUser(shopId, null); setTillUser(null); }, [shopId]);
+  /** A session the server no longer honours (PIN changed, shift over) sends the till back to the PIN pad. */
+  const fail = useCallback((e: any) => { if (e?.code === 'STAFF_SESSION_INVALID') signOut(); setError(apiError(e)); }, [signOut, apiError]);
 
   const loadOpen = useCallback(() => {
     if (!shopId) return;
     // Booking pre-orders are settled from the booking itself, so they stay out of the till.
     http.get<{ orders: PosOrder[] }>(`/merchant/shops/${shopId}/orders`)
       .then(r => setOpen(r.orders.filter(o => !o.booking_id && (o.status === 'pending' || o.status === 'preparing' || o.status === 'served'))))
-      .catch(e => setError(apiError(e)));
-  }, [shopId, apiError]);
+      .catch(fail);
+  }, [shopId, fail]);
 
   useEffect(() => {
     if (!shopId) return;
@@ -75,7 +153,7 @@ export default function PosView() {
       if (paid) setReceipt(order);
       else loadOpen();
     } catch (e) {
-      setError(apiError(e));
+      fail(e);
     } finally {
       setBusy(false);
     }
@@ -87,11 +165,15 @@ export default function PosView() {
       setReceipt(order);
       loadOpen();
     } catch (e) {
-      setError(apiError(e));
+      fail(e);
     }
   };
 
-  if (loading) return <div className="p-10 text-center text-gray-500 text-sm">{t('shop.common.loading')}</div>;
+  if (loading || staff === null) return <div className="p-10 text-center text-gray-500 text-sm">{t('shop.common.loading')}</div>;
+  // No staff yet: the till runs as the owner, exactly as before.
+  if (shopId && staff.length > 0 && !tillUser) {
+    return <PinGate shopId={shopId} staff={staff} onSignedIn={u => { writeTillUser(shopId, u); setTillUser(u); setError(''); }} />;
+  }
   const available = menu.filter(m => m.isAvailable);
 
   return (
@@ -117,6 +199,13 @@ export default function PosView() {
       </section>
 
       <aside className="rounded-xl border border-gray-200 bg-white p-4 flex flex-col gap-3 lg:sticky lg:top-4 self-start">
+        {tillUser && (
+          <div className="flex items-center gap-2 text-sm">
+            <UserRound size={16} className="text-gray-500" />
+            <span className="flex-1 font-bold">{tillUser.staff.name} · {t(`shop.staff.role.${tillUser.staff.role}`)}</span>
+            <button onClick={signOut} className="rounded-lg bg-gray-100 px-3 text-xs font-bold min-h-[44px]">{t('shop.pos.switchUser')}</button>
+          </div>
+        )}
         <h2 className="font-bold text-gray-900">{t('shop.pos.cart')}</h2>
         <label className="text-xs font-bold text-gray-500">
           {t('shop.pos.table')}

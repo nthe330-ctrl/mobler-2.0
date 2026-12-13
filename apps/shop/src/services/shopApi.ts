@@ -16,6 +16,11 @@ export interface ShopUser {
   owned_shops: string[];
 }
 
+export type StaffRole = 'manager' | 'cashier' | 'server' | 'kitchen';
+export const STAFF_ROLES: StaffRole[] = ['manager', 'cashier', 'server', 'kitchen'];
+export interface StaffMember { id: string; shop_id: string; name: string; role: StaffRole; active: boolean; locked_until?: string | null; created_at: string }
+export interface AuditEntry { id: string; at: string; staff_name?: string; action: string; entity: string; entity_id: string; reason?: string }
+
 export interface ShopRegistration {
   owner_name: string;
   phone: string;
@@ -93,6 +98,26 @@ export const shopApi = {
 
   setTableStatus(shopId: string, tableCode: string, operational_status: TableOperationalStatus) {
     return http.put<{ table: any }>(`/merchant/shops/${shopId}/tables/${tableCode}/status`, { operational_status });
+  },
+
+  listStaff(shopId: string) {
+    return http.get<{ staff: StaffMember[] }>(`/merchant/shops/${shopId}/staff`);
+  },
+
+  createStaff(shopId: string, body: { name: string; role: StaffRole; pin: string }) {
+    return http.post<{ staff: StaffMember }>(`/merchant/shops/${shopId}/staff`, body);
+  },
+
+  updateStaff(shopId: string, staffId: string, body: Partial<{ name: string; role: StaffRole; pin: string; active: boolean }>) {
+    return http.request<{ staff: StaffMember }>(`/merchant/shops/${shopId}/staff/${staffId}`, { method: 'PATCH', body: JSON.stringify(body) });
+  },
+
+  staffLogin(shopId: string, staffId: string, pin: string) {
+    return http.post<{ session: string; staff: StaffMember }>(`/merchant/shops/${shopId}/staff/${staffId}/login`, { pin });
+  },
+
+  getAudit(shopId: string) {
+    return http.get<{ entries: AuditEntry[] }>(`/merchant/shops/${shopId}/audit`);
   },
 
   getAnalytics(shopId: string) {

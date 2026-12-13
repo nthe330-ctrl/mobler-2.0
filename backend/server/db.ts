@@ -15,7 +15,7 @@ import {
 import { DEFAULT_TIMEZONE, isValidTimezone, timezoneFromCoords } from '../../shared/timezone';
 import { StoredCredit, initialCredit } from '../../shared/creditScore';
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 export const DEFAULT_SLOT_DURATION_MIN = Number(process.env.BOOKING_SLOT_DURATION_MIN || 120);
 
 export interface UserRole {
@@ -121,8 +121,25 @@ export interface OrderRecord {
   /** Shop/system voucher applied to this order, so per-customer limits can count uses. */
   voucher_code?: string;
   note?: string;
+  /** Who rang it up at the till (staff PIN session), when one was used. */
+  staff_id?: string;
+  staff_name?: string;
+  /** Every status change: who, when, why. Append-only; a paid order is never silently rewritten. */
+  status_history?: { from: OrderRecord['status']; to: OrderRecord['status']; at: string; by: string; reason?: string }[];
   created_at: string;
 }
+
+/**
+ * Allowed order status changes. `paid` and `cancelled` are final: undoing a paid sale
+ * must become a refund record (not built yet), never a status edit that erases revenue.
+ */
+export const ORDER_TRANSITIONS: Record<OrderRecord['status'], OrderRecord['status'][]> = {
+  pending: ['preparing', 'served', 'paid', 'cancelled'],
+  preparing: ['served', 'paid', 'cancelled'],
+  served: ['paid', 'cancelled'],
+  paid: [],
+  cancelled: []
+};
 
 /** Only shop-confirmed payments count as realized revenue. */
 export function isSettledOrder(order: Pick<OrderRecord, 'status' | 'payment_status'>): boolean {
@@ -147,6 +164,40 @@ export interface VoucherRecord {
   per_customer_limit?: number;
   apply_to_all_customers?: boolean;
   status: 'active' | 'scheduled' | 'expired';
+}
+
+export type StaffRole = 'manager' | 'cashier' | 'server' | 'kitchen';
+
+export interface StaffRecord {
+  id: string;
+  shop_id: string;
+  name: string;
+  role: StaffRole;
+  pin_hash: string;
+  active: boolean;
+  /** Sessions issued before this instant are refused (PIN changed, role changed, deactivated). */
+  sessions_valid_from: string;
+  pin_failures: number;
+  locked_until?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  shop_id: string;
+  at: string;
+  /** The signed-in shop account (the device's login). */
+  account_id: string;
+  /** The person at the till, when a staff PIN session was used. Absent = the account owner. */
+  staff_id?: string;
+  staff_name?: string;
+  action: string;
+  entity: string;
+  entity_id: string;
+  reason?: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
 }
 
 export interface TableRecord extends Table {
@@ -180,6 +231,10 @@ export interface DatabaseSchema {
   shop_data?: Record<string, { menu?: any[]; vouchers?: any[] }>;
   /** Every admin action, append-only. Never holds a password or a password hash. */
   admin_audit?: AdminAuditEntry[];
+  /** People who work a shop's till. Never deleted — deactivated — so old audit entries keep a name. */
+  staff?: StaffRecord[];
+  /** Shop-side actions (staff changes, order status, …). Append-only; never edited or removed. */
+  audit_logs?: AuditLogEntry[];
   /** One-time password reset links. Only the SHA-256 of the token is stored. */
   password_resets?: { id: string; user_id: string; token_hash: string; expires_at: string; used_at?: string; created_by: string; created_at: string }[];
   /**
@@ -209,6 +264,18 @@ export interface DatabaseSchema {
 
 const DB_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'database.json');
+/** The last good copy before the most recent write. */
+const DB_BACKUP = path.join(DB_DIR, 'database.json.bak');
+
+/** A database file that parses and has the core collections, or null. */
+function readDatabaseFile(file: string): any | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return parsed && Array.isArray(parsed.users) && Array.isArray(parsed.shops) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export const DEMO_PASSWORD = '123456';
 
@@ -415,6 +482,8 @@ function createInitialSeed(): DatabaseSchema {
   return {
     schema_version: SCHEMA_VERSION,
     push_subscriptions: [],
+    staff: [],
+    audit_logs: [],
     users,
     shops,
     products,
@@ -447,31 +516,41 @@ class DatabaseManager {
   }
 
   private loadDatabase(): DatabaseSchema {
-    try {
-      if (fs.existsSync(DB_FILE)) {
-        const raw = fs.readFileSync(DB_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (parsed.users && parsed.shops) {
-          const migrated = migrateDatabase(parsed);
-          if (migrated.changed) this.saveDatabase(migrated.db);
-          return migrated.db;
-        }
-      }
-    } catch (e) {
-      console.warn('Error reading database file, regenerating seed data:', e);
+    // Seed ONLY when there is no database at all. An unreadable file is real data we failed
+    // to read: seeding over it used to wipe every account and booking.
+    if (!fs.existsSync(DB_FILE) && !fs.existsSync(DB_BACKUP)) {
+      const seed = createInitialSeed();
+      this.saveDatabase(seed);
+      return seed;
     }
-    const seed = createInitialSeed();
-    this.saveDatabase(seed);
-    return seed;
+    for (const file of [DB_FILE, DB_BACKUP]) {
+      const parsed = readDatabaseFile(file);
+      if (!parsed) continue;
+      if (file === DB_BACKUP && fs.existsSync(DB_FILE)) {
+        // Set the broken file aside (never delete it) so the next save cannot copy it over the good backup.
+        const aside = `${DB_FILE}.corrupt-${Date.now()}`;
+        fs.renameSync(DB_FILE, aside);
+        console.error(`[db] ${DB_FILE} is unreadable — moved it to ${aside} and loaded ${DB_BACKUP}`);
+      }
+      const migrated = migrateDatabase(parsed);
+      if (migrated.changed || file === DB_BACKUP) this.saveDatabase(migrated.db);
+      return migrated.db;
+    }
+    throw new Error(`[db] ${DB_FILE} and ${DB_BACKUP} are both unreadable. Refusing to start so no data is overwritten; restore a backup into ${DB_DIR}.`);
   }
 
   public saveDatabase(dataToSave?: DatabaseSchema) {
     try {
       this.ensureDirectoryExists();
       const payload = dataToSave || this.db;
-      fs.writeFileSync(DB_FILE, JSON.stringify(payload, null, 2), 'utf-8');
+      // Write a temp file, then rename over the real one: a crash mid-write leaves the old file whole.
+      const tmp = `${DB_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf-8');
+      // DB_FILE is always valid here: load checked it and every write since was atomic.
+      if (fs.existsSync(DB_FILE)) fs.copyFileSync(DB_FILE, DB_BACKUP);
+      fs.renameSync(tmp, DB_FILE);
     } catch (e) {
-      console.warn('Error saving database to file:', e);
+      console.error('Error saving database to file:', e);
     }
   }
 
@@ -642,9 +721,19 @@ class DatabaseManager {
     return order;
   }
 
-  public updateOrderStatus(id: string, status: OrderRecord['status']): OrderRecord | null {
+  /** Per-shop sequential order number (prefix-0001…): readable at the counter and never repeated. */
+  public nextOrderCode(shopId: string, prefix: string): string {
+    const codes = new Set(this.db.orders.filter(o => o.shop_id === shopId && o.order_code?.startsWith(prefix)).map(o => o.order_code));
+    let n = codes.size + 1;
+    while (codes.has(`${prefix}-${String(n).padStart(4, '0')}`)) n++;
+    return `${prefix}-${String(n).padStart(4, '0')}`;
+  }
+
+  public updateOrderStatus(id: string, status: OrderRecord['status'], by = 'system', reason?: string): OrderRecord | null {
     const idx = this.db.orders.findIndex(o => o.id === id);
     if (idx === -1) return null;
+    const prev = this.db.orders[idx];
+    prev.status_history = [...(prev.status_history || []), { from: prev.status, to: status, at: new Date().toISOString(), by, reason }];
     this.db.orders[idx].status = status;
     if (status === 'paid') this.db.orders[idx].payment_status = 'paid';
     this.saveDatabase();
@@ -820,6 +909,9 @@ export function migrateDatabase(data: any): { db: DatabaseSchema; changed: boole
   data.users = users;
   data.admin_audit = data.admin_audit || [];
   data.password_resets = data.password_resets || [];
+  // v11: till staff with PINs, and the shop-side audit log.
+  data.staff = data.staff || [];
+  data.audit_logs = data.audit_logs || [];
   data.schema_version = SCHEMA_VERSION;
   return { db: data as DatabaseSchema, changed: true };
 }

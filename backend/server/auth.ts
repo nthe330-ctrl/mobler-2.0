@@ -83,6 +83,21 @@ export function tokenRevoked(decoded: AuthenticatedUserPayload & { iat?: number 
   return null;
 }
 
+/** Who is at the till: issued after a staff PIN, valid for one shift, separate audience from account tokens. */
+export interface StaffSessionPayload { staffId: string; shopId: string; iat?: number }
+
+export function signStaffSession(staffId: string, shopId: string): string {
+  return jwt.sign({ staffId, shopId }, JWT_SECRET, { expiresIn: '12h', audience: 'mobler-staff' });
+}
+
+export function verifyStaffSession(token: string): StaffSessionPayload | null {
+  try {
+    return jwt.verify(token, JWT_SECRET, { audience: 'mobler-staff' }) as StaffSessionPayload;
+  } catch {
+    return null;
+  }
+}
+
 function readBearer(req: Request): string | undefined {
   const authHeader = req.headers['authorization'];
   return authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : undefined;

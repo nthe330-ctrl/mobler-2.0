@@ -77,6 +77,28 @@ try {
   check('walk-ins are not counted as customers', a.data.metrics?.totalCustomers === 0, a.data.metrics);
   const cust = await call('GET', `/merchant/shops/${shopId}/customers`, undefined, S);
   check('walk-ins absent from customer list', cust.data.customers?.length === 0, cust.data);
+
+  // A paid sale is final: no status edit may erase revenue (refunds will be their own record).
+  const st = (id: string, body: any) => call('PUT', `/merchant/orders/${id}/status`, body, S);
+  const paidId = open.data.order.id;
+  check('paid → cancelled refused', (await st(paidId, { status: 'cancelled', reason: 'x' })).status === 409);
+  check('paid → pending refused', (await st(paidId, { status: 'pending' })).status === 409);
+  const again = await st(paidId, { status: 'paid' });
+  check('paying twice is a no-op', again.status === 200 && again.data.unchanged === true);
+  a = await call('GET', `/merchant/shops/${shopId}/analytics`, undefined, S);
+  check('revenue unchanged after refused edits', a.data.metrics?.totalRevenue === 155000, a.data.metrics);
+
+  const toCancel = await call('POST', url, { items: [{ product_id: 'cake', quantity: 1 }] }, S);
+  const cid = toCancel.data.order.id;
+  check('cancel without reason refused', (await st(cid, { status: 'cancelled' })).status === 400);
+  const cancelled = await st(cid, { status: 'cancelled', reason: 'Khách đổi ý' });
+  const h = cancelled.data.order?.status_history?.at(-1);
+  check('cancel with reason recorded', cancelled.status === 200 && h?.reason === 'Khách đổi ý' && h?.from === 'pending' && h?.by?.startsWith('shop:'));
+  check('other shop cannot change order', [403, 404].includes((await call('PUT', `/merchant/orders/${cid}/status`, { status: 'served' }, S2)).status));
+
+  const orders = (await call('GET', `/merchant/shops/${shopId}/orders`, undefined, S)).data.orders as any[];
+  const codes = orders.map(o => o.order_code);
+  check('order codes are unique', new Set(codes).size === codes.length && codes.length >= 3, codes);
 } catch (e) {
   failed++;
   console.error(e);
