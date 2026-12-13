@@ -21,6 +21,7 @@ import {
   Trash2,
   Info,
   AlertCircle,
+  Armchair,
   Loader2
 } from 'lucide-react';
 import { ViewState, AppliedVoucherInfo } from '../App';
@@ -33,6 +34,8 @@ import CalendarPicker from './booking/CalendarPicker';
 import ClockTimePicker from './booking/ClockTimePicker';
 import { isWithinOpeningHours, isPastTime, formatOpenWindow } from '@shared/openingHours';
 import { formatMoney } from '@shared/currency';
+import { menuOptionLabel, SEEDED_DEFAULTS, isFoodCategory, isBogoEligibleItem } from '@shared/menuOptions';
+import { fillTemplate } from '@shared/locale';
 import InteractiveFloorPlan from './booking/InteractiveFloorPlan';
 import { useAuth } from '../context/AuthContext';
 import { api, http } from '../services/api';
@@ -49,15 +52,6 @@ interface Props {
 
 export type DrinkSize = 'S' | 'M' | 'L';
 
-export interface DrinkSizeOption {
-  id: DrinkSize;
-  name: string;
-  shortLabel: string;
-  volume: string;
-  surcharge: number;
-  description: string;
-  iconScale: string;
-}
 
 /**
  * What one item actually offers, exactly as the shop set it up.
@@ -83,63 +77,11 @@ export type ShopMenuItem = MenuItem & {
   sizeOptions?: ShopSizeOption[];
   defaultSize?: string;
   sugarOptions?: string[];
+  defaultSugar?: string;
   iceOptions?: string[];
+  defaultIce?: string;
 };
 
-/**
- * Kept only as the look of the size cards (cup icon sizing) and as the shape of the legacy
- * fallback. The prices here are NOT used any more — the shop's own size prices are.
- */
-export const DRINK_SIZES: DrinkSizeOption[] = [
-  { 
-    id: 'S', 
-    name: 'Size S (Nhỏ)', 
-    shortLabel: 'Size S', 
-    volume: '350ml', 
-    surcharge: 0, 
-    description: 'Ly vừa vặn tiêu chuẩn',
-    iconScale: 'text-xs'
-  },
-  { 
-    id: 'M', 
-    name: 'Size M (Vừa)', 
-    shortLabel: 'Size M', 
-    volume: '500ml', 
-    surcharge: 6000, 
-    description: 'Phổ biến nhất (+6.000đ)',
-    iconScale: 'text-sm'
-  },
-  { 
-    id: 'L', 
-    name: 'Size L (Lớn)', 
-    shortLabel: 'Size L', 
-    volume: '700ml', 
-    surcharge: 12000, 
-    description: 'Thỏa thích giải khát (+12.000đ)',
-    iconScale: 'text-base'
-  }
-];
-
-/**
- * Drink options are stored on the order in Vietnamese, so the value must stay stable.
- * This maps each stored value to its translation key for display only.
- */
-export const OPTION_LABEL_KEYS: Record<string, string> = {
-  'Size S (Nhỏ)': 'booking.sizeS', 'Ly vừa vặn tiêu chuẩn': 'booking.sizeSDesc',
-  'Size M (Vừa)': 'booking.sizeM', 'Phổ biến nhất (+6.000đ)': 'booking.sizeMDesc',
-  'Size L (Lớn)': 'booking.sizeL', 'Thỏa thích giải khát (+12.000đ)': 'booking.sizeLDesc',
-  'Không đá': 'booking.iceNone', '0% đá': 'booking.iceNoneDesc',
-  'Ít đá': 'booking.iceLight', '30% đá': 'booking.iceLightDesc',
-  'Vừa phải': 'booking.iceHalf', '50% đá': 'booking.iceHalfDesc',
-  'Chuẩn vị quán': 'booking.iceFull', '100% đá': 'booking.iceFullDesc',
-  'Không đường': 'booking.sugarNone', '0% đường': 'booking.sugarNoneDesc',
-  'Ít đường': 'booking.sugarLow', '30% ngọt nhẹ': 'booking.sugarLowDesc',
-  'Nửa đường': 'booking.sugarHalf', '50% thanh mát': 'booking.sugarHalfDesc',
-  'Bình thường': 'booking.sugarNormal', '100% chuẩn vị': 'booking.sugarNormalDesc',
-  'Nhiều đường': 'booking.sugarHigh', '120% đậm ngọt': 'booking.sugarHighDesc',
-  'Tất cả': 'booking.allMenu', 'Cà phê': 'booking.coffeeCategory',
-  'Trà & Trái cây': 'booking.teaCategory', 'Bánh & Tráng miệng': 'booking.bakeryCategory'
-};
 
 export interface CustomCartItem {
   cartId: string;
@@ -160,22 +102,8 @@ export interface CustomCartItem {
 }
 
 const TIME_SLOTS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'];
-const MENU_CATEGORIES = ['Tất cả', 'Cà phê', 'Trà & Trái cây', 'Bánh & Tráng miệng'];
-
-const ICE_OPTIONS = [
-  { label: 'Không đá', desc: '0% đá' },
-  { label: '30% đá', desc: 'Ít đá' },
-  { label: '50% đá', desc: 'Vừa phải' },
-  { label: '100% đá', desc: 'Chuẩn vị quán' }
-];
-
-const SUGAR_OPTIONS = [
-  { label: 'Không đường', desc: '0% đường' },
-  { label: 'Ít đường', desc: '30% ngọt nhẹ' },
-  { label: 'Nửa đường', desc: '50% thanh mát' },
-  { label: 'Bình thường', desc: '100% chuẩn vị' },
-  { label: 'Nhiều đường', desc: '120% đậm ngọt' }
-];
+/** Sentinel for the whole-menu chip; never a real category value. */
+const ALL_CATEGORIES = '__all__';
 
 type PaymentMethodId = 'vietqr' | 'momo' | 'zalopay' | 'card' | 'at_store';
 
@@ -195,6 +123,7 @@ type PaymentMethodId = 'vietqr' | 'momo' | 'zalopay' | 'card' | 'at_store';
  * becomes `available: true` only together with a real integration and a server-side record
  * of the payment.
  */
+// i18n-exempt-start: t() fallbacks for keys present in all four languages
 const PAYMENT_OPTIONS: {
   id: PaymentMethodId;
   available: boolean;
@@ -256,13 +185,18 @@ const PAYMENT_OPTIONS: {
     descFallback: 'Chưa kết nối cổng thanh toán'
   }
 ];
+// i18n-exempt-end
+
+/** Thứ tự các trang của luồng đặt bàn. Thanh "n/6" đếm từ mảng này, nên thêm hay
+ *  bớt một bước chỉ cần sửa một chỗ. */
+export type BookingStep = 'date' | 'time' | 'table' | 'menu' | 'confirm' | 'payment';
+const STEP_ORDER: BookingStep[] = ['date', 'time', 'table', 'menu', 'confirm', 'payment'];
 
 export default function BookingView({ id, shops, initialVoucher, onNavigate }: Props) {
   const { theme } = useTheme();
   const isLight = theme === 'light';
   const { language, t, translateShop, translateMenuItem } = useLanguage();
   /** Translate a stored drink-option value for display (the stored value stays Vietnamese). */
-  const tOpt = (v?: string) => (v && OPTION_LABEL_KEYS[v] ? t(OPTION_LABEL_KEYS[v], v) : (v || ''));
 
   // Combine shops from props and MOCK_SHOPS to guarantee finding the requested shop
   const combinedShops = useMemo(() => {
@@ -300,20 +234,28 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   const [selectedDate, setSelectedDate] = useState('Today');
   const [selectedTime, setSelectedTime] = useState(TIME_SLOTS[2]);
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
-  const [dateTimeTab, setDateTimeTab] = useState<'both' | 'calendar' | 'clock'>('both');
   
-  // Step state: 'booking' -> 'menu' -> 'confirm' -> 'payment'
+  /*
+   * Mỗi trang hỏi đúng một câu: ngày, rồi giờ, rồi bàn.
+   *
+   * Trước đây cả ba nằm chung một trang kèm dải tab đổi qua lại. Trên điện thoại
+   * trang đó dài hơn ba màn, và thứ tự đúng bị dải tab làm mờ: khách chạm vào bàn
+   * trước khi đặt giờ, thấy "đã kín", rồi phải cuộn ngược lên tìm đồng hồ.
+   *
+   * Tách ra thì câu sau luôn dựa trên câu trước: sơ đồ bàn chỉ hiện sau khi đã có
+   * ngày và giờ, nên "còn trống" là sự thật ở đúng khung giờ đó.
+   */
   //
   // There is no 'success' step any more. One used to exist and nothing ever reached it:
   // a successful POST navigates to the bookings list (highlightBookingId), which shows the
   // REAL record the server returned. The old screen showed a locally invented code next to
   // a placeholder QR, so a guest who ever saw it would have been handed a check-in code the
   // backend has never heard of.
-  const [step, setStep] = useState<'booking' | 'menu' | 'confirm' | 'payment'>('booking');
+  const [step, setStep] = useState<BookingStep>('date');
   
   // Detailed Cart with Ice & Sugar Customization
   const [cartItems, setCartItems] = useState<CustomCartItem[]>([]);
-  const [menuFilter, setMenuFilter] = useState('Tất cả');
+  const [menuFilter, setMenuFilter] = useState(ALL_CATEGORIES);
   const [bookingNote, setBookingNote] = useState('');
   const [appliedVoucher, setAppliedVoucher] = useState<{ code: string; discount: number; label: string; type?: string } | null>(
     initialVoucher
@@ -327,8 +269,8 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   const [customizingItem, setCustomizingItem] = useState<ShopMenuItem | null>(null);
   const [editingCartId, setEditingCartId] = useState<string | null>(null);
   const [customSize, setCustomSize] = useState<string>('');
-  const [customIce, setCustomIce] = useState<string>('100% đá');   // stored value, shown via tOpt()
-  const [customSugar, setCustomSugar] = useState<string>('Bình thường');   // stored value, shown via tOpt()
+  const [customIce, setCustomIce] = useState<string>(SEEDED_DEFAULTS.ice);   // stored value, shown via menuOptionLabel()
+  const [customSugar, setCustomSugar] = useState<string>(SEEDED_DEFAULTS.sugar);   // stored value, shown via menuOptionLabel()
   const [customQuantity, setCustomQuantity] = useState<number>(1);
   const [customItemNote, setCustomItemNote] = useState<string>('');
 
@@ -442,7 +384,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   useEffect(() => {
     if (!availability || !selectedTable || availability.date !== isoDate) return;
     if (!isTableFree(availability, selectedTable.id, selectedTime)) {
-      setLiveNotice(`Bàn T0${selectedTable.id.replace('t', '')} vừa được đặt hoặc khóa lúc ${selectedTime}. Vui lòng chọn bàn hoặc giờ khác.`);
+      setLiveNotice(fillTemplate(t('booking.tableTakenNotice', 'Bàn {table} vừa được đặt hoặc khóa lúc {time}. Vui lòng chọn bàn hoặc giờ khác.'), { table: `T0${selectedTable.id.replace('t', '')}`, time: selectedTime }));
     } else {
       setLiveNotice(null);
     }
@@ -477,7 +419,11 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
             name: c.name,
             quantity: c.quantity,
             price: c.price,
-            options: `${c.size ? `Size ${tOpt(c.size)} • ` : ''}${tOpt(c.ice)} • ${tOpt(c.sugar)}${c.note ? ` • ${t('booking.noteTag', 'Ghi chú')}: ${c.note}` : ''}`,
+            // Raw values, not a sentence: the shop reads them in ITS language (see shared/orderItem.ts).
+            size: c.size || undefined,
+            ice: c.ice || undefined,
+            sugar: c.sugar || undefined,
+            note: c.note || undefined,
             image: c.image
           })),
           subtotal: menuSubtotal,
@@ -521,7 +467,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
       if (err?.code === 'SLOT_TAKEN' || err?.code === 'FULLY_BOOKED') {
         if (err.data?.availability) setAvailability(err.data.availability);
         setSelectedTable(null);
-        setStep('booking');
+        setStep('table');
       }
       /*
        * A time that has gone by is a different problem from a table someone else took, so the
@@ -531,7 +477,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
        */
       if (err?.code === 'SLOT_PAST' || err?.code === 'DATE_PAST') {
         if (err.data?.availability) setAvailability(err.data.availability);
-        setStep('booking');
+        setStep('table');
       }
       setSubmitError(err?.message || t('booking.failed', 'Đặt bàn thất bại, vui lòng thử lại'));
     }
@@ -694,15 +640,18 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   const shopCurrency = shop?.currency_code;
   const formatCurrency = (val: number) => formatMoney(val, shopCurrency, language);
 
-  const translatedMenu = useMemo(() => shopMenu.map(translateMenuItem), [language, shopMenu]);
-
-  const filteredMenuItems = translatedMenu.filter(item => {
-    if (menuFilter === 'Tất cả' || menuFilter === t('booking.allMenu', 'Tất cả')) return true;
-    if (menuFilter === 'Cà phê' || menuFilter === t('booking.coffeeCategory', 'Cà phê')) return item.category === 'Cà phê' || item.category === 'Coffee' || item.category === '咖啡' || item.category === 'กาแฟ';
-    if (menuFilter === 'Trà & Trái cây' || menuFilter === t('booking.teaCategory', 'Trà & Trái cây')) return item.category === 'Trà & Trái cây' || item.category === 'Tea & Fruits' || item.category === '茶與水果茶' || item.category === 'ชาและผลไม้';
-    if (menuFilter === 'Bánh & Tráng miệng' || menuFilter === t('booking.bakeryCategory', 'Bánh & Tráng miệng')) return item.category === 'Bánh & Tráng miệng' || item.category === 'Pastry & Dessert' || item.category === '烘焙甜點' || item.category === 'เบเกอรี่และของหวาน';
-    return true;
-  });
+  // Name and description may be translated; `category` stays the STORED value, because the
+  // filter, the food check and the promo all compare it. It is translated only where shown.
+  const translatedMenu = useMemo(
+    () => shopMenu.map(item => ({ ...translateMenuItem(item), category: item.category }) as ShopMenuItem),
+    [language, shopMenu]
+  );
+  /** The chips are the categories this shop actually uses, in menu order. */
+  const menuCategories = useMemo(
+    () => [ALL_CATEGORIES, ...new Set(shopMenu.map(item => item.category).filter(Boolean))],
+    [shopMenu]
+  );
+  const filteredMenuItems = translatedMenu.filter(item => menuFilter === ALL_CATEGORIES || item.category === menuFilter);
 
   const isBogoActive = appliedVoucher?.code === 'MORNINGCOFFEE' || appliedVoucher?.type === 'BOGO';
 
@@ -788,10 +737,13 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
     } else {
       setEditingCartId(null);
       setCustomSize(firstSize);
-      setCustomIce((item.iceOptions || [])[0] || t('booking.iceFullDesc', '100% đá'));
-      setCustomSugar((item.sugarOptions || [])[0] || t('booking.sugarNormal', 'Bình thường'));
+      // The shop's own default for this item, then Mobler's seeded one, then the first offered.
+      const pick = (list: string[] = [], own: string | undefined, seeded: string) =>
+        own && list.includes(own) ? own : !list.length || list.includes(seeded) ? seeded : list[0];
+      setCustomIce(pick(item.iceOptions, item.defaultIce, SEEDED_DEFAULTS.ice));
+      setCustomSugar(pick(item.sugarOptions, item.defaultSugar, SEEDED_DEFAULTS.sugar));
       // If BOGO promo is active and item is eligible, default 1 converts to 2 (Buy 1 Get 1)
-      const isEligibleForBogo = isBogoActive && (item.isBogoEligible || item.category === 'Cà phê');
+      const isEligibleForBogo = isBogoActive && isBogoEligibleItem(item);
       setCustomQuantity(isEligibleForBogo ? 2 : 1);
       setCustomItemNote(isEligibleForBogo ? t('booking.bogoApplyBtn', 'Áp dụng Mua 1 Tặng 1 (Nhận 2 ly)') : '');
     }
@@ -801,15 +753,16 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   const handleSaveCustomItem = () => {
     if (!customizingItem) return;
 
-    const isBakery = customizingItem.category.includes('Bánh');
+    const isBakery = isFoodCategory(customizingItem.category);
     // No size list means the shop sells this at one price — there is nothing to add.
     const chosenSize = itemSizes.find(s => s.sizeCode === customSize);
     const finalSize: string | undefined = isBakery || !chosenSize ? undefined : chosenSize.sizeCode;
     const sizeSurcharge = chosenSize ? sizeSurchargeOf(chosenSize.sizeCode) : 0;
     const finalUnitPrice = customizingItem.price + sizeSurcharge;
     const finalSizeLabel = chosenSize ? chosenSize.name : undefined;
-    const finalIce = isBakery ? t('booking.iceNone', 'Không đá') : customIce;
-    const finalSugar = isBakery ? t('booking.sugarNormal', 'Bình thường') : customSugar;
+    // Food has no ice or sugar: store nothing rather than a translated label.
+    const finalIce = isBakery ? '' : customIce;
+    const finalSugar = isBakery ? '' : customSugar;
 
     if (editingCartId) {
       // Update existing item
@@ -887,10 +840,12 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
         <div className="w-full max-w-4xl mx-auto flex items-center justify-between">
           <button 
             onClick={() => {
-              if (step === 'menu') setStep('booking');
+              if (step === 'time') setStep('date');
+              else if (step === 'table') setStep('time');
+              else if (step === 'menu') setStep('table');
               else if (step === 'confirm') {
                 if (totalItemCount > 0) setStep('menu');
-                else setStep('booking');
+                else setStep('table');
               }
               else if (step === 'payment') setStep('confirm');
               else onNavigate({ name: 'store', id });
@@ -908,10 +863,12 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   ("1. Choose Zone & Table", "1. Chọn vị trí & bàn", …), so prefixing one here
                   printed it twice in every language. The fallbacks carry the number instead,
                   for the case where a key is missing. */}
-              {step === 'booking' && t('booking.step1', '1. Chọn bàn & Giờ')}
-              {step === 'menu' && t('booking.step2', '2. Chọn món trước')}
-              {step === 'confirm' && t('booking.step3', '3. Xác nhận đặt bàn')}
-              {step === 'payment' && t('booking.step4', '4. Xác nhận & Thanh toán')}
+              {step === 'date' && t('booking.stepDate', '1. Chọn ngày')}
+              {step === 'time' && t('booking.stepTime', '2. Chọn giờ')}
+              {step === 'table' && t('booking.stepTable', '3. Chọn bàn')}
+              {step === 'menu' && t('booking.stepMenu', '4. Chọn món trước')}
+              {step === 'confirm' && t('booking.stepReview', '5. Xác nhận đặt bàn')}
+              {step === 'payment' && t('booking.stepPay', '6. Xác nhận & Thanh toán')}
             </h1>
             <p className={`text-[10px] md:text-xs truncate max-w-[200px] md:max-w-md ${isLight ? 'text-red-900 font-semibold' : 'text-[#D4AF37]'}`}>
               {shop.name}
@@ -922,10 +879,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
             <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
               isLight ? 'bg-red-100 text-[#800020]' : 'bg-[#251E18] text-[#D4AF37]'
             }`}>
-              {step === 'booking' && '1/4'}
-              {step === 'menu' && '2/4'}
-              {step === 'confirm' && '3/4'}
-              {step === 'payment' && '4/4'}
+              {STEP_ORDER.indexOf(step) + 1}/{STEP_ORDER.length}
             </span>
             <LanguageControlButton variant="badge" />
           </div>
@@ -981,7 +935,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               )}
             </div>
           )}
-          {liveNotice && step !== 'booking' && (
+          {liveNotice && step !== 'table' && (
             <div role="alert" className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs bg-rose-50 text-rose-700 border-rose-300">
               <AlertCircle size={15} className="mt-0.5 shrink-0" />
               <span>{liveNotice}</span>
@@ -997,111 +951,117 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
         </div>
 
         {/* ================= STEP 1: BOOKING ================= */}
-        {step === 'booking' && (
+        {/* ---------------- TRANG 1: CHỌN NGÀY ---------------- */}
+        {step === 'date' && (
+          <div className="animate-in fade-in slide-in-from-right-3 space-y-4">
+            <CalendarPicker
+              selectedDate={selectedDate}
+              onSelectDate={(dateKey) => {
+                setSelectedDate(dateKey);
+                /* Bàn đã chọn ở lượt trước có thể kín vào ngày mới — bỏ chọn để
+                   trang 3 không mở ra với một lựa chọn đã hỏng. */
+                if (selectedTable && !isTableAvailable(selectedTable.id, dateKey, selectedTime)) {
+                  setSelectedTable(null);
+                }
+              }}
+              isLight={isLight}
+            />
+          </div>
+        )}
+
+        {/* ---------------- TRANG 2: CHỌN GIỜ ---------------- */}
+        {step === 'time' && (
+          <div className="animate-in fade-in slide-in-from-right-3 space-y-4">
+            {/* Nhắc lại câu trả lời của trang trước, kèm lối quay lại sửa. */}
+            <button
+              type="button"
+              onClick={() => setStep('date')}
+              className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border text-left transition-colors ${
+                isLight ? 'bg-white border-red-200 hover:bg-red-50' : 'bg-[#18130F] border-[#3E3023] hover:bg-[#201A16]'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <CalendarDays size={16} className={isLight ? 'text-[#800020]' : 'text-[#D4AF37]'} />
+                <span className="min-w-0">
+                  <span className="block text-[10px] uppercase font-bold text-slate-400 tracking-widest">
+                    {t('booking.chosenDate', 'Ngày đã chọn')}
+                  </span>
+                  <span className={`block text-sm font-bold truncate ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
+                    {formatDateDisplay(selectedDate)}
+                  </span>
+                </span>
+              </span>
+              <span className={`text-xs font-bold underline shrink-0 ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}>
+                {t('booking.changeShort', 'Đổi')}
+              </span>
+            </button>
+
+            <ClockTimePicker
+              selectedTime={selectedTime}
+              onSelectTime={(time) => {
+                setSelectedTime(time);
+                if (selectedTable && !isTableAvailable(selectedTable.id, selectedDate, time)) {
+                  setSelectedTable(null);
+                }
+              }}
+              /* Chưa có bàn nào được chọn ở bước này, nên chỉ xét giờ quán mở cửa. */
+              isTableAvailable={(time) => isTimeSelectable(selectedDate, time)}
+              openWindowLabel={openWindowLabel}
+              isLight={isLight}
+            />
+          </div>
+        )}
+
+        {/* ---------------- TRANG 3: CHỌN BÀN ---------------- */}
+        {step === 'table' && (
           <div className="animate-in fade-in slide-in-from-right-3 space-y-5">
-            {/* View Switcher Tabs: Calendar / Clock / Both */}
-            <div className={`p-1.5 rounded-2xl border flex items-center gap-1 text-xs font-bold transition-all overflow-hidden ${
-              isLight 
-                ? 'bg-red-50/80 border-red-200 shadow-sm' 
-                : 'bg-[#18130F] border-[#3E3023]'
-            }`}>
+            {/* Ngày và giờ đã chốt, mỗi cái một lối quay lại. */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setDateTimeTab('both')}
-                className={`flex-1 min-w-0 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
-                  dateTimeTab === 'both'
-                    ? isLight 
-                      ? 'bg-white text-[#800020] shadow-sm font-extrabold' 
-                      : 'bg-gradient-to-r from-[#8B6E4E] to-[#5C452E] text-white shadow-sm'
-                    : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-[#A48F7A] hover:text-[#EBE3DB]'
+                onClick={() => setStep('date')}
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-left min-w-0 transition-colors ${
+                  isLight ? 'bg-white border-red-200 hover:bg-red-50' : 'bg-[#18130F] border-[#3E3023] hover:bg-[#201A16]'
                 }`}
               >
-                <span className="shrink-0">⚡</span>
-                <span className="truncate min-w-0">{t('booking.dateTimeTabs', 'Lịch & Giờ hẹn')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDateTimeTab('calendar')}
-                className={`flex-1 min-w-0 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
-                  dateTimeTab === 'calendar'
-                    ? isLight 
-                      ? 'bg-white text-[#800020] shadow-sm font-extrabold' 
-                      : 'bg-gradient-to-r from-[#8B6E4E] to-[#5C452E] text-white shadow-sm'
-                    : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-[#A48F7A] hover:text-[#EBE3DB]'
-                }`}
-              >
-                <CalendarDays size={14} className={`shrink-0 ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`} />
-                <span className="truncate min-w-0">
-                  <span className="hidden sm:inline">{t('booking.calendarTab', 'Lịch ngày')}: </span>
-                  {formatDateDisplay(selectedDate)}
+                <CalendarDays size={15} className={`shrink-0 ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`} />
+                <span className="min-w-0">
+                  <span className="block text-[9px] uppercase font-bold text-slate-400 tracking-widest">
+                    {t('booking.chosenDate', 'Ngày đã chọn')}
+                  </span>
+                  <span className={`block text-xs font-bold truncate ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
+                    {formatDateDisplay(selectedDate)}
+                  </span>
                 </span>
               </button>
-
               <button
                 type="button"
-                onClick={() => setDateTimeTab('clock')}
-                className={`flex-1 min-w-0 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
-                  dateTimeTab === 'clock'
-                    ? isLight 
-                      ? 'bg-white text-[#800020] shadow-sm font-extrabold' 
-                      : 'bg-gradient-to-r from-[#8B6E4E] to-[#5C452E] text-white shadow-sm'
-                    : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-[#A48F7A] hover:text-[#EBE3DB]'
+                onClick={() => setStep('time')}
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-left min-w-0 transition-colors ${
+                  isLight ? 'bg-white border-red-200 hover:bg-red-50' : 'bg-[#18130F] border-[#3E3023] hover:bg-[#201A16]'
                 }`}
               >
-                <Clock size={14} className={`shrink-0 ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`} />
-                <span className="truncate min-w-0">
-                  <span className="hidden sm:inline">{t('booking.clockTab', 'Đồng hồ')}: </span>
-                  {selectedTime}
+                <Clock size={15} className={`shrink-0 ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`} />
+                <span className="min-w-0">
+                  <span className="block text-[9px] uppercase font-bold text-slate-400 tracking-widest">
+                    {t('booking.chosenTime', 'Giờ đã chọn')}
+                  </span>
+                  <span className={`block text-xs font-bold truncate ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
+                    {selectedTime}
+                  </span>
                 </span>
               </button>
             </div>
 
-            {/* Date & Time Components */}
-            <div className={`grid gap-4 ${dateTimeTab === 'both' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
-              {(dateTimeTab === 'both' || dateTimeTab === 'calendar') && (
-                <div className="w-full">
-                  <CalendarPicker
-                    selectedDate={selectedDate}
-                    onSelectDate={(dateKey) => {
-                      setSelectedDate(dateKey);
-                      if (selectedTable && !isTableAvailable(selectedTable.id, dateKey, selectedTime)) {
-                        setSelectedTable(null);
-                      }
-                    }}
-                    isLight={isLight}
-                  />
-                </div>
-              )}
-
-              {(dateTimeTab === 'both' || dateTimeTab === 'clock') && (
-                <div className="w-full">
-                  <ClockTimePicker
-                    selectedTime={selectedTime}
-                    onSelectTime={(time) => setSelectedTime(time)}
-                    isTableAvailable={(time) =>
-                      isTimeSelectable(selectedDate, time) &&
-                      (selectedTable ? isTableAvailable(selectedTable.id, selectedDate, time) : true)
-                    }
-                    openWindowLabel={openWindowLabel}
-                    isLight={isLight}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Interactive Floor Plan with Tables and Chairs */}
-            <div>
-              <InteractiveFloorPlan
-                tables={MOCK_TABLES}
-                selectedTable={selectedTable}
-                onSelectTable={(table) => setSelectedTable(table)}
-                selectedDate={formatDateDisplay(selectedDate)}
-                selectedTime={selectedTime}
-                isTableAvailable={isTableAvailable}
-                isLight={isLight}
-              />
-            </div>
+            <InteractiveFloorPlan
+              tables={MOCK_TABLES}
+              selectedTable={selectedTable}
+              onSelectTable={(table) => setSelectedTable(table)}
+              selectedDate={formatDateDisplay(selectedDate)}
+              selectedTime={selectedTime}
+              isTableAvailable={isTableAvailable}
+              isLight={isLight}
+            />
 
             {/* Selected Table Detail Card */}
             {selectedTable && (() => {
@@ -1150,7 +1110,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                           ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
                           : isLight ? 'bg-red-100 text-[#800020]' : 'bg-[#1A1510] text-[#D4AF37] border border-[#3E3023]'
                       }`}>
-                        {formatDateDisplay(selectedDate)} lúc {selectedTime}
+                        {fillTemplate(t('booking.dateAtTime', '{date} lúc {time}'), { date: formatDateDisplay(selectedDate), time: selectedTime })}
                       </div>
                     </div>
                   </div>
@@ -1187,15 +1147,11 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
 
             {/* Category Filter Chips */}
             <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-              {MENU_CATEGORIES.map(cat => {
-                const catLabel = cat === 'Tất cả' ? t('booking.catAll', 'Tất cả')
-                  : cat === 'Cà phê' ? t('booking.catCoffee', 'Cà phê')
-                  : cat === 'Trà & Trái cây' ? t('booking.catTea', 'Trà & Trái cây')
-                  : cat === 'Bánh & Tráng miệng' ? t('booking.catBakery', 'Bánh & Tráng miệng')
-                  : cat;
+              {menuCategories.map(cat => {
+                const catLabel = cat === ALL_CATEGORIES ? t('booking.catAll', 'Tất cả') : menuOptionLabel(cat, language);
                 return (
                   <button
-                    key={tOpt(cat)}
+                    key={cat}
                     onClick={() => setMenuFilter(cat)}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border ${
                       menuFilter === cat 
@@ -1218,7 +1174,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                 <div>
                   <h4 className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                     <Sparkles size={14} className="text-amber-500" />
-                    Đang kích hoạt Mua 1 Tặng 1: {appliedVoucher?.code}
+                    {t('booking.bogoActive', 'Đang kích hoạt Mua 1 Tặng 1')}: {appliedVoucher?.code}
                   </h4>
                   <p className="text-[11px] text-amber-800/80 dark:text-amber-400/90 mt-0.5 leading-relaxed">
                     {t('booking.bogoPick', t('booking.bogoPick', 'Chọn các món gắn nhãn'))} <strong className="text-red-700 dark:text-amber-300 font-bold bg-amber-200/60 dark:bg-black/40 px-1 rounded">{t('booking.bogoTag', 'Mua 1 Tặng 1')}</strong> {t('booking.bogoAuto', 'sẽ tự động nhận')} <strong>2 ly</strong> {t('booking.bogoPick2', t('booking.bogoPick2', 'và được tặng 100% giá trị ly thứ 2 khi thanh toán!'))}
@@ -1236,7 +1192,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   <span className={`text-xs font-bold flex items-center gap-1.5 ${
                     isLight ? 'text-amber-900' : 'text-[#D4AF37]'
                   }`}>
-                    <ShoppingBag size={14} /> Món đang chọn trong giỏ ({totalItemCount}):
+                    <ShoppingBag size={14} /> {fillTemplate(t('booking.cartSelected', 'Món đang chọn trong giỏ ({n}):'), { n: totalItemCount })}
                   </span>
                   <button 
                     onClick={() => setCartItems([])}
@@ -1265,7 +1221,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                           {cItem.name}
                         </p>
                         <p className="text-[9px] text-slate-500">
-                          {cItem.sizeLabel ? `Size ${cItem.size || 'M'} • ` : ''}{cItem.ice} • {cItem.sugar}
+                          {[cItem.size && `Size ${cItem.size}`, menuOptionLabel(cItem.ice, language), menuOptionLabel(cItem.sugar, language)].filter(Boolean).join(' • ')}
                         </p>
                       </div>
                       <Edit2 size={12} className="text-slate-400 ml-1" />
@@ -1284,8 +1240,8 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               )}
               {filteredMenuItems.map(item => {
                 const count = getItemCountInCart(item.id);
-                const isBakery = item.category.includes('Bánh');
-                const isBogoItem = isBogoActive && (item.isBogoEligible || item.category === 'Cà phê');
+                const isBakery = isFoodCategory(item.category);
+                const isBogoItem = isBogoActive && isBogoEligibleItem(item);
 
                 return (
                   <div 
@@ -1401,7 +1357,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   <p className="text-xs text-slate-500 truncate max-w-[220px]">{shop.address}</p>
                 </div>
                 <button 
-                  onClick={() => setStep('booking')} 
+                  onClick={() => setStep('date')} 
                   className={`text-xs font-bold underline ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}
                 >
                   {t('booking.changeBtn', 'Thay đổi')}
@@ -1446,7 +1402,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               {cartItems.length > 0 ? (
                 <div className="space-y-3 mb-2">
                   {cartItems.map((item) => {
-                    const isBakery = item.category.includes('Bánh');
+                    const isBakery = isFoodCategory(item.category);
                     return (
                       <div key={item.cartId} className="flex justify-between items-start text-xs py-2 border-b border-slate-100 dark:border-[#251E18] last:border-none">
                         <div className="flex gap-2.5">
@@ -1465,10 +1421,10 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                                   </span>
                                 )}
                                 <span className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-                                  🧊 {item.ice}
+                                  🧊 {menuOptionLabel(item.ice, language)}
                                 </span>
                                 <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200">
-                                  🍯 {item.sugar}
+                                  🍯 {menuOptionLabel(item.sugar, language)}
                                 </span>
                               </div>
                             )}
@@ -1833,7 +1789,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                         isLight ? 'bg-red-100 text-[#800020]' : 'bg-[#251E18] text-[#D4AF37]'
                       }`}>
-                        {customizingItem.category}
+                        {menuOptionLabel(customizingItem.category, language)}
                       </span>
                     </div>
                     <h4 className="font-bold text-base">{customizingItem.name}</h4>
@@ -1950,13 +1906,12 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                     {/* The shop's own list. A label it also seeded keeps the sub-line and the
                         translation; one the shop typed itself is shown as typed. */}
                     {itemIceOptions.map((label) => {
-                      const opt = ICE_OPTIONS.find(o => o.label === label) || { label, desc: '' };
-                      const isSelected = customIce === opt.label;
+                                            const isSelected = customIce === label;
                       return (
                         <button
-                          key={opt.label}
+                          key={label}
                           type="button"
-                          onClick={() => setCustomIce(opt.label)}
+                          onClick={() => setCustomIce(label)}
                           className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
                             isSelected
                               ? isLight 
@@ -1968,8 +1923,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                           }`}
                         >
                           <div>
-                            <p className="text-xs font-bold">{tOpt(opt.label)}</p>
-                            {opt.desc && <p className="text-[10px] opacity-70">{tOpt(opt.desc)}</p>}
+                            <p className="text-xs font-bold">{menuOptionLabel(label, language)}</p>
                           </div>
                           <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
                             isSelected
@@ -2005,13 +1959,12 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
 
                   <div className="space-y-1.5">
                     {itemSugarOptions.map((label) => {
-                      const opt = SUGAR_OPTIONS.find(o => o.label === label) || { label, desc: '' };
-                      const isSelected = customSugar === opt.label;
+                                            const isSelected = customSugar === label;
                       return (
                         <button
-                          key={opt.label}
+                          key={label}
                           type="button"
-                          onClick={() => setCustomSugar(opt.label)}
+                          onClick={() => setCustomSugar(label)}
                           className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
                             isSelected
                               ? isLight 
@@ -2030,9 +1983,8 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                             }`}>
                               {isSelected && <Check size={10} strokeWidth={3} />}
                             </div>
-                            <span className="text-xs font-bold">{tOpt(opt.label)}</span>
+                            <span className="text-xs font-bold">{menuOptionLabel(label, language)}</span>
                           </div>
-                          <span className="text-[11px] opacity-75 font-medium">{tOpt(opt.desc)}</span>
                         </button>
                       );
                     })}
@@ -2059,7 +2011,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               </div>
 
               {/* BOGO Active Notice inside modal if eligible */}
-              {isBogoActive && (customizingItem.isBogoEligible || customizingItem.category === 'Cà phê') && (
+              {isBogoActive && isBogoEligibleItem(customizingItem) && (
                 <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles size={16} className="text-amber-600 shrink-0" />
@@ -2084,7 +2036,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               }`}>
                 <div>
                   <span className="text-xs font-bold block">{t('booking.quantityTitle', 'Số lượng món')}</span>
-                  {isBogoActive && (customizingItem.isBogoEligible || customizingItem.category === 'Cà phê') && (
+                  {isBogoActive && isBogoEligibleItem(customizingItem) && (
                     <span className="text-[10px] text-emerald-600 font-semibold">
                       {t('booking.bogoDouble', t('booking.bogoDouble', 'Tự động nhân đôi theo ưu đãi 1+1'))}
                     </span>
@@ -2151,7 +2103,90 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
         now always shows, with the continue buttons greyed out and a line saying what is
         missing. Same treatment the "table is already full" case has always had.
       */}
-      {step === 'booking' && (() => {
+      {/* 1a. Thanh dưới: CHỌN NGÀY */}
+      {step === 'date' && (
+        <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl pb-[env(safe-area-inset-bottom,0px)] ${
+          isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+        }`}>
+          <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
+            <div className="flex items-center justify-between mb-2.5 px-1">
+              <p className="text-[10px] uppercase font-bold text-slate-400 tracking-widest">
+                {t('booking.chosenDate', 'Ngày đã chọn')}
+              </p>
+              <p className={`font-bold text-sm ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}>
+                {formatDateDisplay(selectedDate)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStep('time')}
+              className={`w-full min-h-[48px] py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+                isLight ? 'bg-gradient-to-r from-[#800020] to-[#6B0D1B] text-white shadow-md' : 'bg-gradient-to-r from-[#B88645] to-[#8B6E4E] text-white shadow-md'
+              }`}
+            >
+              <Clock size={16} />
+              <span>{t('booking.nextChooseTime', 'Tiếp tục: Chọn giờ')}</span>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 1b. Thanh dưới: CHỌN GIỜ */}
+      {step === 'time' && (() => {
+        /* Quán có thể đã đóng cửa vào khung giờ đang chọn, hoặc giờ đó đã trôi qua
+           với ngày hôm nay. Chặn ở đây thay vì để khách đi tiếp rồi mới biết. */
+        const timeOk = isTimeSelectable(selectedDate, selectedTime);
+        return (
+          <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl pb-[env(safe-area-inset-bottom,0px)] ${
+            isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+          }`}>
+            <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
+              <div className="flex items-center justify-between mb-2.5 px-1">
+                <div>
+                  <p className="text-[10px] uppercase font-bold text-slate-400 tracking-widest">
+                    {t('booking.chosenTime', 'Giờ đã chọn')}
+                  </p>
+                  <p className={`font-bold text-sm ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>{selectedTime}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] uppercase font-bold text-slate-400 tracking-widest">
+                    {t('booking.chosenDate', 'Ngày đã chọn')}
+                  </p>
+                  <p className={`font-bold text-xs ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}>
+                    {formatDateDisplay(selectedDate)}
+                  </p>
+                </div>
+              </div>
+              {!timeOk && (
+                <div className="mb-3 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 flex items-center gap-2 text-rose-700 dark:text-rose-300 animate-in fade-in">
+                  <AlertCircle size={14} className="shrink-0 text-rose-500" />
+                  <span className="text-[11px] md:text-xs">
+                    {t('booking.timeNotSelectable', 'Giờ này quán không nhận. Hãy chọn một giờ khác trong khung giờ mở cửa.')}
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={!timeOk}
+                onClick={() => { if (timeOk) setStep('table'); }}
+                className={`w-full min-h-[48px] py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+                  !timeOk
+                    ? 'bg-slate-200 dark:bg-[#251E18] text-slate-400 dark:text-stone-500 border border-slate-300 dark:border-[#3E3023] cursor-not-allowed opacity-75'
+                    : isLight ? 'bg-gradient-to-r from-[#800020] to-[#6B0D1B] text-white shadow-md' : 'bg-gradient-to-r from-[#B88645] to-[#8B6E4E] text-white shadow-md'
+                }`}
+              >
+                <Armchair size={16} />
+                <span>{t('booking.nextChooseTable', 'Tiếp tục: Chọn bàn')}</span>
+                {timeOk && <ChevronRight size={16} />}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 1c. Thanh dưới: CHỌN BÀN */}
+      {step === 'table' && (() => {
         const isCurrentTableAvailable = selectedTable
           ? isTableAvailable(selectedTable.id, selectedDate, selectedTime)
           : false;
@@ -2239,7 +2274,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                     {!selectedTable
                       ? t('booking.pickTableFirstBtn', 'Hãy chọn bàn trước')
                       : !isCurrentTableAvailable
-                        ? `Bàn đã kín (${selectedTime})`
+                        ? fillTemplate(t('booking.tableFullAt', 'Bàn đã kín ({time})'), { time: selectedTime })
                         : t('booking.preorderDrinksBtn', 'Chọn trước món')}
                   </span>
                   {canContinue && <ChevronRight size={14} />}
@@ -2262,7 +2297,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400 tracking-widest">{t('booking.selected', 'Đã chọn')}</p>
                   <p className={`font-bold text-xs md:text-sm ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
-                    {totalItemCount > 0 ? `${totalItemCount} món` : t('booking.noItemsSelected', 'Chưa chọn món')}
+                    {totalItemCount > 0 ? fillTemplate(t('booking.itemsCount', '{n} món'), { n: totalItemCount }) : t('booking.noItemsSelected', 'Chưa chọn món')}
                   </p>
                 </div>
               </div>
@@ -2502,7 +2537,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   setIsSubmitting(false);
                   setSubmissionOutcome(null);
                   setWaitingBookingId(null);
-                  setStep('booking');
+                  setStep('time');
                 }}
                 className="mt-4 px-4 py-2 rounded-xl bg-[#800020] text-white text-xs font-bold"
               >

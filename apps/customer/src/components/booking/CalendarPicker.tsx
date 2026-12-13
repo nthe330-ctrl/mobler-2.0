@@ -1,6 +1,10 @@
 import { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Sparkles } from 'lucide-react';
 import { useLanguage } from '@shared/context/LanguageContext';
+import MonthYearWheel from './MonthYearWheel';
+
+/** Năm xa nhất cho phép đặt trước. */
+const MAX_YEAR = 2035;
 
 interface CalendarPickerProps {
   selectedDate: string;
@@ -13,13 +17,19 @@ export default function CalendarPicker({ selectedDate, onSelectDate, isLight }: 
 
   // Use current date as reference (defaults to September 2026 or real current time)
   const [currentMonth, setCurrentMonth] = useState(() => {
+    const now = new Date();
+    const floor = new Date(now.getFullYear(), now.getMonth(), 1);
+    const ceil = new Date(MAX_YEAR, 11, 1);
     // If selectedDate has format YYYY-MM-DD, parse it
     if (/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
       const parts = selectedDate.split('-');
-      return new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, 1);
+      const wanted = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, 1);
+      // Giữ trong khoảng mũi tên và bánh xe cho phép, để hai thứ không lệch nhau.
+      if (wanted < floor) return floor;
+      if (wanted > ceil) return ceil;
+      return wanted;
     }
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
+    return floor;
   });
 
   const today = useMemo(() => {
@@ -117,11 +127,19 @@ export default function CalendarPicker({ selectedDate, onSelectDate, isLight }: 
     return currentMonth.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   }, [currentMonth, language]);
 
+  /** Mũi tên và bánh xe cuốn dùng chung một khoảng cho phép:
+   *  từ tháng hiện tại của máy tới tháng 12 năm {MAX_YEAR}. */
+  const atFirstMonth =
+    currentMonth.getFullYear() === today.getFullYear() && currentMonth.getMonth() === today.getMonth();
+  const atLastMonth = currentMonth.getFullYear() === MAX_YEAR && currentMonth.getMonth() === 11;
+
   const handlePrevMonth = () => {
+    if (atFirstMonth) return;
     setCurrentMonth(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
   };
 
   const handleNextMonth = () => {
+    if (atLastMonth) return;
     setCurrentMonth(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
   };
 
@@ -189,10 +207,11 @@ export default function CalendarPicker({ selectedDate, onSelectDate, isLight }: 
           <button
             type="button"
             onClick={handlePrevMonth}
+            disabled={atFirstMonth}
             aria-label={t('booking.prevMonth', 'Tháng trước')}
-            className={`p-1.5 rounded-lg border transition-all ${
-              isLight 
-                ? 'border-slate-200 hover:bg-slate-100 text-slate-700 active:scale-95' 
+            className={`p-1.5 rounded-lg border transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+              isLight
+                ? 'border-slate-200 hover:bg-slate-100 text-slate-700 active:scale-95'
                 : 'border-[#3E3023] hover:bg-white/5 text-[#A48F7A] active:scale-95'
             }`}
           >
@@ -201,10 +220,11 @@ export default function CalendarPicker({ selectedDate, onSelectDate, isLight }: 
           <button
             type="button"
             onClick={handleNextMonth}
+            disabled={atLastMonth}
             aria-label={t('booking.nextMonth', 'Tháng sau')}
-            className={`p-1.5 rounded-lg border transition-all ${
-              isLight 
-                ? 'border-slate-200 hover:bg-slate-100 text-slate-700 active:scale-95' 
+            className={`p-1.5 rounded-lg border transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+              isLight
+                ? 'border-slate-200 hover:bg-slate-100 text-slate-700 active:scale-95'
                 : 'border-[#3E3023] hover:bg-white/5 text-[#A48F7A] active:scale-95'
             }`}
           >
@@ -262,6 +282,17 @@ export default function CalendarPicker({ selectedDate, onSelectDate, isLight }: 
           {t('booking.thisWeekend', 'Cuối tuần này')}
         </button>
       </div>
+
+      {/* Bánh xe cuốn Năm + Tháng — nhảy nhanh tới tháng xa, rồi chạm ngày ở lưới dưới */}
+      <MonthYearWheel
+        year={currentMonth.getFullYear()}
+        month={currentMonth.getMonth()}
+        minYear={today.getFullYear()}
+        minMonth={today.getMonth()}
+        maxYear={MAX_YEAR}
+        onChange={(y, m) => setCurrentMonth(new Date(y, m, 1))}
+        isLight={isLight}
+      />
 
       {/* Calendar Grid Container */}
       <div className={`p-2.5 rounded-xl border ${

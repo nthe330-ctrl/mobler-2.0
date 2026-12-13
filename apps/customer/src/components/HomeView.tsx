@@ -1,3 +1,4 @@
+import { fillTemplate } from '@shared/locale';
 import { useState, useEffect, useMemo, useRef, FormEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { Search, MapPin, Star, ChevronRight, Map as MapIcon, Bell, X, SlidersHorizontal, Check, Sparkles, Coffee, LayoutGrid, ChevronDown, ChevronUp, Compass, Navigation, Loader2, Globe, Clock, Armchair, Palette, Flame } from 'lucide-react';
 import { MorphIcon } from 'morphicons/react';
@@ -851,7 +852,14 @@ export default function HomeView({
         <div className="max-w-7xl mx-auto w-full flex items-center justify-between">
           <div>
             <p className={`text-[11px] font-bold uppercase tracking-widest mb-0.5 ${isLight ? 'text-red-200' : 'text-[#A48F7A]'}`}>
-              {t('home.greeting', 'Chào bạn')}, {profile.name === 'Khách' ? t('profile.guestName', 'Khách') : profile.name} 👋
+              {/* Dấu phẩy nằm sẵn trong bản dịch (mỗi tiếng một kiểu), nên ở đây
+                  không thêm dấu phẩy nữa. Dấu phẩy tiếng Trung "，" đã có sẵn
+                  khoảng trống bên phải nên cũng không chèn thêm dấu cách. */}
+              {(() => {
+                const hello = t('home.greeting', 'Chào bạn,');
+                const who = profile.name === 'Khách' ? t('profile.guestName', 'Khách') : profile.name;
+                return hello.endsWith('，') ? `${hello}${who}` : `${hello} ${who}`;
+              })()} 👋
             </p>
             <h1 className="text-xl font-bold tracking-tight">
               {t('home.title', 'Khám phá không gian quán')}
@@ -909,7 +917,7 @@ export default function HomeView({
             <Search className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${isLight ? 'text-red-900/60' : 'text-[#7A6450]'}`} size={17} />
             <input 
               type="text" 
-              placeholder={t('home.searchPlaceholder', 'Tìm tên quán hoặc địa điểm⋯')} 
+              placeholder={t('home.searchPlaceholder', 'Tìm quán, địa điểm⋯')} 
               value={searchQuery}
               onFocus={() => {
                 setIsSearchDropdownOpen(true);
@@ -929,7 +937,11 @@ export default function HomeView({
                   handleSearchSubmit();
                 }
               }}
-              className={`w-full rounded-xl py-2.5 pl-10 pr-20 text-xs font-medium focus:outline-none transition-all ${
+              // Chỗ trống bên phải chỉ chừa khi đã gõ chữ, vì lúc đó mới có nút X và
+              // nút "Tìm". Ô trống mà vẫn chừa 80px thì chữ gợi ý bị cắt mất đuôi.
+              className={`w-full rounded-xl py-2.5 pl-10 text-xs font-medium focus:outline-none transition-all ${
+                searchQuery ? 'pr-20' : 'pr-3'
+              } ${
                 isLight 
                   ? 'bg-white border-2 border-red-700/40 text-[#1E1B18] placeholder-slate-400 focus:border-red-600 shadow-sm' 
                   : 'bg-[#1A1510] border border-[#4A3B2C] text-[#EBE3DB] placeholder-[#7A6450] focus:border-[#D4AF37]'
@@ -1032,7 +1044,7 @@ export default function HomeView({
                           <div className={`text-[11px] truncate mt-0.5 ${
                             isLight ? 'text-slate-500' : 'text-[#A48F7A]'
                           }`}>
-                            {shop.address || shop.district || 'TP. Hồ Chí Minh'}
+                            {shop.address || shop.district || ''}
                             {/* Truthiness, not `!== undefined`: an unknown distance is the empty
                                 string, which would otherwise print a bullet with nothing after it.
                                 A non-finite number is never shown either. */}
@@ -1244,8 +1256,8 @@ export default function HomeView({
                     className={`p-0.5 rounded-full transition-colors cursor-pointer ${
                       isLight ? 'hover:bg-white/20 text-white/80 hover:text-white' : 'hover:bg-white/10 text-stone-400 hover:text-white'
                     }`}
-                    title={`Xóa ${term}`}
-                    aria-label={`Xóa ${term}`}
+                    title={fillTemplate(t('common.removeTerm', 'Xóa {term}'), { term })}
+                    aria-label={fillTemplate(t('common.removeTerm', 'Xóa {term}'), { term })}
                   >
                     <X size={10} />
                   </button>
@@ -1524,8 +1536,8 @@ export default function HomeView({
                     className={`p-0.5 rounded-full transition-colors cursor-pointer ${
                       isLight ? 'text-slate-400 hover:text-red-600 hover:bg-slate-100' : 'text-stone-500 hover:text-stone-200 hover:bg-white/10'
                     }`}
-                    title={`Xóa ${term}`}
-                    aria-label={`Xóa ${term}`}
+                    title={fillTemplate(t('common.removeTerm', 'Xóa {term}'), { term })}
+                    aria-label={fillTemplate(t('common.removeTerm', 'Xóa {term}'), { term })}
                   >
                     <X size={12} />
                   </button>
@@ -1544,14 +1556,9 @@ export default function HomeView({
               }`}>
                 {t('home.shopList', 'Danh Sách Quán')} ({filteredShops.length})
               </h2>
-              {sortBy === 'distance' && (
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${
-                  isLight ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-emerald-950/70 text-emerald-400 border-emerald-700/60'
-                }`}>
-                  <Navigation size={10} />
-                  <span>{t('home.nearYou', 'Gần & Hot nhất (AI)')}</span>
-                </span>
-              )}
+              {/* Trước đây chỗ này có thêm một huy hiệu "Gần & Hot nhất (AI)" nữa. Nó lặp
+                  đúng chữ của nút sắp xếp ngay bên cạnh, mà nút đó khi đang bật đã tự
+                  sáng lên rồi — nên bỏ huy hiệu, đỡ chật màn hình điện thoại. */}
             </div>
 
             {/* Sort Options Buttons */}
