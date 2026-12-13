@@ -103,6 +103,7 @@ async function startServer(extraEnv: Record<string, string> = {}): Promise<Child
       JWT_SECRET: 'sweeper-secret',   // the same secret both phases, so tokens survive the restart
       NODE_ENV: 'test',
       SHOP_TIMEZONE: SHOP_TZ,         // pinned to mid-day; see middayTimezone()
+      IP_LOOKUP: 'off',
       ...extraEnv
     },
     stdio: ['ignore', 'pipe', 'pipe']

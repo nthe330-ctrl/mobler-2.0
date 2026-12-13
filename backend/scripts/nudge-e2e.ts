@@ -77,6 +77,7 @@ async function startServer(extraEnv: Record<string, string> = {}): Promise<Child
       JWT_SECRET: 'nudge-secret',
       NODE_ENV: 'test',
       SHOP_TIMEZONE: SHOP_TZ,
+      IP_LOOKUP: 'off',
       // Off, so a booking parked in the past stays `confirmed` for the "too late" case
       // instead of being swept to no_show before the request lands.
       NO_SHOW_SWEEP_INTERVAL_MS: '86400000',
@@ -195,8 +196,13 @@ async function main() {
     const asked = (notes.data.notifications || []).find((n: any) => /đang chờ bạn/i.test(n.title));
     check('the guest is told the shop is waiting', !!asked,
       (notes.data.notifications || []).map((n: any) => n.title));
+    // Every notification now carries an `event` — it is the key notificationText.ts renders
+    // the message from, in the reader's language. So "not the full-screen reminder" is no
+    // longer "no event at all": it is specifically not one of the two the call screen opens on
+    // (BookingReminderCall.tsx:95).
     check('it is an ordinary unread note, not the full-screen reminder',
-      !!asked && asked.is_read === false && asked.event === 'booking_nudge', asked);
+      !!asked && asked.is_read === false
+        && asked.event !== 'booking_reminder' && asked.event !== 'booking_due', asked);
 
     console.log('\nOnce per booking, and only your own');
     const twice = await call('POST', `/merchant/bookings/${ids.inWindow}/nudge`, {}, shopToken);

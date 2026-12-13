@@ -58,7 +58,9 @@
     "test:smoke": "npm run test:menu && npm run test:voucher && npm run test:profile",
     "test:unit": "npm run test:contract && npm run test:telemetry && npm run test:taxonomy && npm run test:compatibility && npm run test:understanding && npm run test:eval && npm run test:migration && npm run test:i18n && npm run test:notif-i18n",
     "test:e2e": "npm run test:booking && npm run test:checkin && npm run test:pos && npm run test:credit && npm run test:admin && npm run test:robustness && npm run test:locality && npm run test:achievements && npm run test:freeplaces && npm run test:ranks && npm run test:points && npm run test:hours && npm run test:storage && npm run test:social && npm run test:sweeper && npm run test:photos && npm run test:currency && npm run test:api-errors && npm run test:nudge && npm run test:menu && npm run test:voucher && npm run test:profile",
-    "test:notif-i18n": "cd backend && tsx scripts/notification-i18n-test.ts"
+    "test:notif-i18n": "cd backend && tsx scripts/notification-i18n-test.ts",
+    "test:i18n-leak": "cd backend && tsx scripts/i18n-leak-e2e.ts",
+    "test:concurrency": "cd backend && tsx scripts/concurrency-e2e.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

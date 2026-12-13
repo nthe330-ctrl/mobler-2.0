@@ -21,6 +21,7 @@ const REPO = fileURLToPath(new URL('../../', import.meta.url));
 import { SHOP_UI_TRANSLATIONS, SHOP_TRANSLATION_KEYS } from '../../shared/context/shopTranslations';
 import { SHOP_ERROR_CODES, isShopErrorCode } from '../../shared/apiErrors';
 import { SUPPORTED_LANGUAGES } from '../../shared/context/LanguageContext';
+import { listSources, scanFile } from './i18nScan';
 
 let passed = 0;
 let failed = 0;
@@ -440,6 +441,114 @@ console.log('\nEvery shop route answers a failure with a code');
   }
   check('the route scan found error responses', scanned > 30, scanned);
   check('every shop-reachable failure carries a known code', offenders.length === 0, offenders.slice(0, 10));
+}
+
+console.log('\nNo app can leak Vietnamese into another language (RCA 06/12/2026)');
+{
+  // This gate used to read apps/shop/src only, so the customer app, where the leaks were,
+  // was never checked. It now reads every app and the shared code, and enforces the four
+  // rules from docs/i18n-bug-2026-12-06/FIX-I18N.md: a correct helper that nothing forces
+  // anyone to call is how menuOptionLabel ended up with zero callers in the customer app.
+  const scans = listSources().map(rel => ({ ...scanFile(rel), code: stripComments(readFileSync(join(REPO, rel), 'utf8')) }));
+  check('the scan covers customer, shop and admin apps',
+    ['apps/customer/', 'apps/shop/', 'apps/admin/'].every(p => scans.some(s => s.rel.startsWith(p))), scans.length);
+
+  // Rule 1: every t('key') exists in all four languages, or the Vietnamese fallback shows.
+  const missing = scans.flatMap(s => s.missing.map(m => `${s.rel}:${m.line} ${m.key} [${m.langs}]`));
+  check('rule 1: every t(key) in every app exists in all four languages', missing.length === 0, missing.slice(0, 8));
+
+  // Rule 2: one label table. A second "Vietnamese value -> key" map drifts from the stored
+  // values, which is exactly what OPTION_LABEL_KEYS did.
+  const SECOND_TABLE = /OPTION_LABEL_KEYS|['"][^'"\n]*[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ][^'"\n]*['"]\s*:\s*['"][a-z]+\.[A-Za-z0-9.]+['"]/i;
+  const tables = scans.filter(s => SECOND_TABLE.test(s.code)).map(s => s.rel);
+  check('rule 2: no option label table outside shared/menuOptions.ts', tables.length === 0, tables);
+
+  // Rule 3: stored option values and legacy order sentences are never rendered raw.
+  const RAW_OPTION = /\{\s*[A-Za-z_][A-Za-z0-9_?.]*\.(ice|sugar|category|options)\s*\}/g;
+  const rawOptions = scans.filter(s => s.rel.endsWith('.tsx')).flatMap(s =>
+    [...s.code.matchAll(RAW_OPTION)].map(m => `${s.rel}:${s.code.slice(0, m.index).split('\n').length} ${m[0]}`));
+  check('rule 3: ice / sugar / category / options are shown through menuOptionLabel or orderItemOptions',
+    rawOptions.length === 0, rawOptions.slice(0, 8));
+
+  // Rule 4: a stored table name is Vietnamese; show it through localizeTableName.
+  const RAW_TABLE = /\{[^{}\n]*\.table_name[^{}\n]*\}/g;
+  const rawTables = scans.filter(s => s.rel.endsWith('.tsx')).flatMap(s =>
+    [...s.code.matchAll(RAW_TABLE)].filter(m => !m[0].includes('localizeTableName'))
+      .map(m => `${s.rel}:${s.code.slice(0, m.index).split('\n').length} ${m[0]}`));
+  check('rule 4: table_name is shown through localizeTableName', rawTables.length === 0, rawTables.slice(0, 8));
+
+  check('no i18n-exempt region is left unclosed', scans.every(s => !s.unclosedExempt),
+    scans.filter(s => s.unclosedExempt).map(s => s.rel));
+
+  // The ratchet. Files still holding Vietnamese outside t(): mostly search vocabulary (the
+  // words a Vietnamese guest types), demo content and the internal admin tool. Each count
+  // may only go DOWN. A new file or a higher count fails; a lower count fails too until the
+  // number below is lowered, so a clean-up is locked in instead of quietly re-filled.
+  const LEGACY_ALLOWED: Record<string, number> = {
+'apps/admin/src/api.ts': 14,
+  'apps/admin/src/App.tsx': 18,
+  'apps/admin/src/views/AuditView.tsx': 11,
+  'apps/admin/src/views/OverviewView.tsx': 22,
+  'apps/admin/src/views/PlacesView.tsx': 49,
+  'apps/admin/src/views/RequestsView.tsx': 24,
+  'apps/admin/src/views/SourcesView.tsx': 18,
+  'apps/customer/src/components/AiShopIntelDiv.tsx': 43,
+  'apps/customer/src/components/FreeMap.tsx': 1,
+  'apps/customer/src/components/GoogleMapsConfigModal.tsx': 2,
+  'apps/customer/src/components/HomeView.tsx': 7,
+  'apps/customer/src/components/LanguageSelectorModal.tsx': 2,
+  'apps/customer/src/components/ModelStyleIcons.tsx': 17,
+  'apps/customer/src/components/ProfileView.tsx': 39,
+  'apps/customer/src/components/ReviewIntelligenceDashboard.tsx': 21,
+  'apps/customer/src/components/StoreDetailView.tsx': 1,
+  'apps/customer/src/context/UserContext.tsx': 3,
+  'apps/shop/src/hooks/useShopCollection.ts': 1,
+  'shared/achievements.ts': 31,
+  'shared/api/http.ts': 2,
+  'shared/booking.ts': 8,
+  'shared/currency.ts': 4,
+  'shared/data/translations.ts': 224,
+  // Bảng dịch, không phải màn hình: tiếng Việt ở đây CHÍNH LÀ bản dịch tiếng Việt.
+  'shared/notificationText.ts': 22,
+  'shared/locality.ts': 7,
+  'shared/openingHours.ts': 8,
+  'shared/ranks.ts': 8,
+  'shared/services/googlePlacesService.ts': 46,
+  'shared/services/review-intelligence/AmenityCrossVerificationService.ts': 83,
+  'shared/services/review-intelligence/ReviewIntelligenceEngine.ts': 9,
+  'shared/services/search/LocalLanguageResolver.ts': 13,
+  'shared/services/search/QueryLocalizationService.ts': 1,
+  'shared/services/search/SearchIntentParser.ts': 15,
+  'shared/services/search/StrictMatchEngine.ts': 1,
+  'shared/services/search/UITranslationService.ts': 1,
+  'shared/services/taxonomy/TaxonomyMapper.ts': 7,
+  'shared/services/taxonomy/TaxonomyService.ts': 78,
+  'shared/shopLoyalty.ts': 12,
+  'shared/types.ts': 18,
+  // Mục dưới là của app Admin trong kho publish, chưa từng qua đợt dọn tiếng Việt nào.
+  // Ghi vào đây để CHỐT mức hiện tại, không phải để nới luật: cổng vẫn đỏ nếu nó dài thêm.
+  // Dọn nó là việc còn nợ.
+  'apps/admin/src/views/AccountsView.tsx': 83,
+  };
+  const LEGACY_MAX_FILES = 40;
+  const LEGACY_MAX_LINES = 974;
+  const found = new Map(scans.filter(s => s.literals.length).map(s => [s.rel, s.literals]));
+  const grew = [...found].filter(([rel, lits]) => lits.length > (LEGACY_ALLOWED[rel] ?? 0))
+    .map(([rel, lits]) => `${rel}: ${lits.length} > ${LEGACY_ALLOWED[rel] ?? 0} (e.g. L${lits[0].line}: ${lits[0].text.slice(0, 60)})`);
+  check('no file gained Vietnamese text outside t()', grew.length === 0, grew.slice(0, 8));
+  const shrank = Object.entries(LEGACY_ALLOWED).filter(([rel, n]) => (found.get(rel)?.length ?? 0) < n)
+    .map(([rel, n]) => `${rel}: now ${found.get(rel)?.length ?? 0}, lower ${n} in LEGACY_ALLOWED`);
+  check('LEGACY_ALLOWED matches the code (lower it after a clean-up)', shrank.length === 0, shrank.slice(0, 8));
+  const total = Object.values(LEGACY_ALLOWED).reduce((a, b) => a + b, 0);
+  check('LEGACY_ALLOWED only ever shrinks',
+    Object.keys(LEGACY_ALLOWED).length <= LEGACY_MAX_FILES && total <= LEGACY_MAX_LINES,
+    { files: Object.keys(LEGACY_ALLOWED).length, lines: total });
+  check('the booking flow and order screens are fully clean', [
+    'apps/customer/src/components/BookingView.tsx',
+    'apps/customer/src/components/BookingsView.tsx',
+    'apps/shop/src/components/dashboard/IncomingOrderModal.tsx',
+    'apps/shop/src/views/LiveBookingsView.tsx'
+  ].every(rel => !LEGACY_ALLOWED[rel] && !found.has(rel)));
 }
 
 console.log(`\ni18n: ${passed} passed, ${failed} failed`);
