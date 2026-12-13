@@ -110,6 +110,22 @@ export const DEFAULT_CATEGORIES: string[] = [
   'Đồ ăn vặt'
 ];
 
+/** Seeded categories that are food, not drinks: no size, ice or sugar to choose. */
+export const FOOD_CATEGORIES: string[] = ['Bánh ngọt & Ăn kèm', 'Đồ ăn vặt'];
+
+export function isFoodCategory(category: string | null | undefined): boolean {
+  return FOOD_CATEGORIES.includes(String(category ?? ''));
+}
+
+/**
+ * Whether a menu item takes part in a buy-1-get-1 drink promo. The shop's own flag decides;
+ * without one, the seeded coffee category qualifies. Compared on the STORED value, which is
+ * the same in every language; comparing a translated label is what locked 咖啡 out.
+ */
+export function isBogoEligibleItem(item: { isBogoEligible?: boolean; category?: string }): boolean {
+  return !!item.isBogoEligible || item.category === SEEDED_DEFAULTS.category;
+}
+
 export const AVAILABLE_TAGS: string[] = [
   'Best Seller',
   'Signature',

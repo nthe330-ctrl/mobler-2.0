@@ -1831,7 +1831,7 @@ export default function MenuManagerView() {
 
               <div className="absolute bottom-3 left-3 flex flex-wrap gap-1.5">
                 <span className="bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-lg shadow-sm">
-                  {viewDetailItem.category}
+                  {menuOptionLabel(viewDetailItem.category, language)}
                 </span>
                 {viewDetailItem.tags?.map((tag, i) => (
                   <span key={i} className="bg-amber-400 text-slate-950 font-extrabold text-xs px-2.5 py-1 rounded-lg shadow-sm">

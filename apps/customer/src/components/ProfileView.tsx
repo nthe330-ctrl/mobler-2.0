@@ -1,3 +1,4 @@
+import { fillTemplate } from '@shared/locale';
 import { useState, useRef, useEffect, useMemo, ChangeEvent, DragEvent, FormEvent } from 'react';
 import { 
   CreditCard, Award, QrCode, ChevronRight, ChevronLeft, Zap, Coffee, ShieldCheck, 
@@ -515,7 +516,7 @@ function SettingsModal({
                   {t('settings.presetAvatars', 'Ảnh đại diện hoạt hình có sẵn')}
                 </p>
                 <span className="text-[9px] text-slate-400 dark:text-[#7A6450]">
-                  {PRESET_AVATARS.length} nhân vật
+                  {fillTemplate(t('profile.charactersCount', '{n} nhân vật'), { n: PRESET_AVATARS.length })}
                 </span>
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">

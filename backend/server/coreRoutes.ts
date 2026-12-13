@@ -22,6 +22,7 @@ import type { ShopErrorCode } from '../../shared/apiErrors';
 import { getUserAchievements, syncUserAchievements, getShopLoyalty, expireAndListWalletVouchers, PersonalVoucher } from './achievements';
 import { getUserRank } from './ranks';
 import { ACHIEVEMENTS } from '../../shared/achievements';
+import { sanitizeOrderItem } from '../../shared/orderItem';
 import { CoffeeShop } from '../../shared/types';
 import { segmentOfCustomer, voucherTargetsSegment } from '../../shared/customerSegment';
 import { composeAddress, geocodeShopAddress, resolveDivisions } from './geo';
@@ -907,7 +908,16 @@ export function registerCoreRoutes(app: Express) {
         // up every booking is free, and the no-show rules read this field to know it.
         payment_tier: DEFAULT_PAYMENT_TIER,
         note: note ? String(note).slice(0, 500) : undefined,
-        order: order && Array.isArray(order.items) && order.items.length > 0 ? order : undefined,
+        // Trust boundary: the client sends whatever it likes, so keep only known fields and
+        // store the RAW option values. A pre-joined sentence would freeze the guest's
+        // language into the order, and the shop could never show it in its own.
+        order: order && Array.isArray(order.items) && order.items.length > 0
+          ? {
+              items: order.items.slice(0, 50).map(sanitizeOrderItem),
+              subtotal: Number(order.subtotal) || undefined,
+              total: Number(order.total) || 0
+            }
+          : undefined,
         voucher_applied,
         payment_method: payment_method ? String(payment_method) : 'at_store',
         // No payment provider callback is wired up here. A chosen online method is not

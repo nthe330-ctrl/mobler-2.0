@@ -181,7 +181,7 @@ export default function AuthModal() {
                 <span>{t('auth.signIn', 'Đăng nhập')}</span>
               </button>
               <p className={`text-center text-xs ${isLight ? 'text-slate-500' : 'text-[#7A6450]'}`}>
-                Chưa có tài khoản?{' '}
+                {t('auth.noAccount', 'Chưa có tài khoản?')}{' '}
                 <button type="button" onClick={() => { setTab('register'); setError(null); }} className={`font-bold underline ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}>
                   {t('auth.createCustomerAccount', t('auth.createCustomerAccount', 'Tạo tài khoản khách hàng'))}
                 </button>

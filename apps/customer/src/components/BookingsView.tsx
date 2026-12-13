@@ -12,6 +12,9 @@ import { BOOKING_STATUS_LABEL_VI, BookingStatus, formatDateVi, hasCheckedIn, isA
 import { CoffeeShop } from '@shared/types';
 import BookingQrCode from './booking/BookingQrCode';
 import { formatMoney } from '@shared/currency';
+import { fillTemplate } from '@shared/locale';
+import { orderItemOptions } from '@shared/orderItem';
+import { localizeTableName } from '@shared/tableName';
 
 interface Props {
   shops?: CoffeeShop[];
@@ -20,15 +23,6 @@ interface Props {
 }
 
 /** Shape used by the existing booking cards & ticket modal. */
-/** Server-stored table names look like "Bàn 2 (Bàn tròn)"; show them in the active language. */
-export function localizeTableName(name: string, t: (k: string, f: string) => string): string {
-  const m = /^Bàn\s+(\d+)\s*\((.+)\)$/.exec(name.trim());
-  if (!m) return name;
-  const typeKey = { 'Bàn tròn': 'table.round', 'Bàn chữ nhật': 'table.rect', 'Ghế sofa': 'table.sofa' }[m[2].trim()];
-  const label = t('table.nPrefix', 'Bàn {n}').replace('{n}', m[1]);
-  return typeKey ? `${label} (${t(typeKey, m[2])})` : label;
-}
-
 function toDisplay(b: BookingData, shops: CoffeeShop[] | undefined, t: (k: string, f: string) => string) {
   const shop = shops?.find(s => s.id === b.shop_id);
   return {
@@ -457,7 +451,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                       <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
                         <span className="flex items-center gap-1">
                           <Coffee size={12} className="text-amber-600" />
-                          <span>Đặt trước {booking.order.items.reduce((s: number, i: any) => s + i.quantity, 0)} món nước</span>
+                          <span>{fillTemplate(t('bookings.preorderCount', 'Đặt trước {n} món nước'), { n: booking.order.items.reduce((s: number, i: any) => s + i.quantity, 0) })}</span>
                         </span>
                         <span className="font-bold text-slate-700 dark:text-stone-300">
                           {formatPrice(booking.grandTotal || booking.order.total, booking.currencyCode)}
@@ -518,7 +512,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                 <Receipt size={18} className={isLight ? 'text-[#800020]' : 'text-[#D4AF37]'} />
                 <div>
                   <h3 className="font-bold text-sm">{t('bookings.ticketTitle', 'Vé Đặt Bàn & Chi Tiết Đơn Hàng')}</h3>
-                  <p className="text-[10px] text-slate-500 font-mono">Mã đơn: {selectedBooking.id}</p>
+                  <p className="text-[10px] text-slate-500 font-mono">{t('bookings.code', 'Mã đặt bàn:')} {selectedBooking.id}</p>
                 </div>
               </div>
               <button 
@@ -548,7 +542,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                   <h4 className="font-bold text-sm truncate">{selectedBooking.store?.name}</h4>
                   <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate mt-0.5">
                     <MapPin size={11} className="shrink-0 text-red-600" />
-                    <span>{selectedBooking.store?.address || 'TP. Hồ Chí Minh'}</span>
+                    <span>{selectedBooking.store?.address || '—'}</span>
                   </p>
                   <p className={`text-[10px] font-semibold flex items-center gap-1 mt-0.5 ${
                     selectedBooking.liveStatus === 'pending' ? 'text-amber-600' : ['cancelled', 'rejected'].includes(selectedBooking.liveStatus) ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'
@@ -733,11 +727,11 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                   </div>
                   <div>
                     <span className="text-slate-400 text-[10px] block">{t('bookings.guestCount', 'Số lượng khách:')}</span>
-                    <span className="font-bold">{selectedBooking.guests} người</span>
+                    <span className="font-bold">{selectedBooking.guests} {t('bookings.guestsUnit', 'người')}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 text-[10px] block">{t('bookings.bookedBy', 'Người đặt bàn:')}</span>
-                    <span className="font-semibold">{selectedBooking.contactName || 'Nguyễn Thế'}</span>
+                    <span className="font-semibold">{selectedBooking.contactName || '—'}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 text-[10px] block">{t('bookings.phone', 'Số điện thoại:')}</span>
@@ -761,7 +755,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                   <div className="flex items-center justify-between">
                     <h5 className="font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-slate-500">
                       <Coffee size={13} />
-                      <span>Danh sách món gọi trước ({selectedBooking.order.items.length})</span>
+                      <span>{fillTemplate(t('bookings.preorderList', 'Danh sách món gọi trước ({n})'), { n: selectedBooking.order.items.length })}</span>
                     </h5>
                     <span className="text-[10px] font-bold text-emerald-600">{t('bookings.sentToBar', 'Đã gửi bếp pha chế')}</span>
                   </div>
@@ -775,8 +769,8 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                           </span>
                           <div>
                             <p className="font-bold text-xs">{item.name}</p>
-                            {item.options && (
-                              <p className="text-[10px] text-slate-500">{item.options}</p>
+                            {orderItemOptions(item, language, t) && (
+                              <p className="text-[10px] text-slate-500">{orderItemOptions(item, language, t)}</p>
                             )}
                           </div>
                         </div>
@@ -806,7 +800,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                       {selectedBooking.paymentMethod === 'momo' && t('payment.momo', 'Ví điện tử MoMo')}
                       {selectedBooking.paymentMethod === 'zalopay' && 'ZaloPay'}
                       {selectedBooking.paymentMethod === 'card' && t('payment.card', 'Thẻ tín dụng / Ghi nợ')}
-                      {selectedBooking.paymentMethod === 'at_store' && 'Thanh toán tại quán'}
+                      {selectedBooking.paymentMethod === 'at_store' && t('booking.payAtCounter', 'Thanh toán tại quán')}
                     </span>
                   </div>
 
@@ -815,7 +809,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                     <span className={`font-bold ${
                       selectedBooking.paymentStatus === 'paid_online' ? 'text-emerald-600' : 'text-purple-600'
                     }`}>
-                      {['paid_online', 'paid'].includes(selectedBooking.paymentStatus || '') ? t('booking.paidOnline', 'Đã thanh toán online') : selectedBooking.paymentStatus === 'paid_at_store' ? 'Đã thanh toán tại quán' : selectedBooking.paymentStatus === 'pending_online' ? 'Chờ quán xác nhận thanh toán' : t('booking.payAtCounterOnArrival', 'Thanh toán tại quầy khi đến')}
+                      {['paid_online', 'paid'].includes(selectedBooking.paymentStatus || '') ? t('booking.paidOnline', 'Đã thanh toán online') : selectedBooking.paymentStatus === 'paid_at_store' ? t('bookings.paidAtShop', 'Đã thanh toán tại quán') : selectedBooking.paymentStatus === 'pending_online' ? t('bookings.paymentPendingShop', 'Chờ quán xác nhận thanh toán') : t('booking.payAtCounterOnArrival', 'Thanh toán tại quầy khi đến')}
                     </span>
                   </div>
 

@@ -15,6 +15,8 @@ import { useShopAuth } from '../context/ShopAuthContext';
 import IncomingOrderModal from '../components/dashboard/IncomingOrderModal';
 import QrScannerModal from '../components/dashboard/QrScannerModal';
 import { useMoney } from '../hooks/useMoney';
+import { localizeTableName } from '@shared/tableName';
+import { orderItemOptions } from '@shared/orderItem';
 import { useShopI18n } from '../i18n/useShopI18n';
 import { useApiError } from '../i18n/apiError';
 
@@ -95,7 +97,7 @@ interface Props {
 
 export default function LiveBookingsView({ shop, onPendingCountChange }: Props) {
   const { money } = useMoney();
-  const { t, tf, fmtDate, num, statusLabel } = useShopI18n();
+  const { t, tf, language, fmtDate, num, statusLabel } = useShopI18n();
   const apiError = useApiError();
   const { replaceShop } = useShopAuth();
   /*
@@ -598,7 +600,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange }: Props) 
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
                       <span className="flex items-center gap-1"><Users size={13} /> {tf('shop.live.guestsCount', { count: b.guests })}</span>
-                      <span className="flex items-center gap-1"><Armchair size={13} /> {b.table_name}</span>
+                      <span className="flex items-center gap-1"><Armchair size={13} /> {localizeTableName(b.table_name, t)}</span>
                       <a href={`tel:${b.user_phone}`} className="flex items-center gap-1 text-red-700 font-semibold"><Phone size={13} /> {b.user_phone}</a>
                     </div>
                     {b.note && <p className="mt-2 text-xs text-gray-700 bg-gray-50 rounded-lg px-2.5 py-1.5 flex gap-1.5"><StickyNote size={13} className="shrink-0 mt-0.5 text-gray-400" /> {b.note}</p>}
@@ -613,7 +615,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange }: Props) 
                           })}
                         </summary>
                         <ul className="mt-1.5 pl-5 list-disc space-y-0.5">
-                          {b.order.items.map((i, idx) => <li key={idx}>{i.quantity}× {i.name} <span className="text-gray-400">{i.options}</span></li>)}
+                          {b.order.items.map((i, idx) => <li key={idx}>{i.quantity}× {i.name} <span className="text-gray-400">{orderItemOptions(i, language, t)}</span></li>)}
                         </ul>
                       </details>
                     ) : null}

@@ -173,7 +173,7 @@ export default function StoreDetailView({ id, shops, appliedVoucher, hasValidKey
                     </div>
                     <div className="flex items-center gap-1 text-[11px] font-bold text-amber-500 flex-none">
                       <Star size={12} className="fill-amber-400 text-amber-400" />
-                      <span>{s.rating > 0 ? s.rating : 'Mới'}</span>
+                      <span>{s.rating > 0 ? s.rating : t('store.newShop', 'Mới')}</span>
                     </div>
                   </div>
                 ))}
@@ -376,7 +376,7 @@ export default function StoreDetailView({ id, shops, appliedVoucher, hasValidKey
           isLight ? 'bg-[#F8F7F4] text-[#1A1A18] border-l border-black/10' : 'bg-[#181310] text-[#EBE3DB] border-l border-white/10'
         }`}>
           {/* Active Voucher Banner */}
-          {appliedVoucher && (
+          {appliedVoucher && shop.isPartner !== false && (
             <div className={`m-4 p-4 border rounded-2xl flex items-center justify-between shadow-sm ${
               isLight ? 'bg-emerald-50/90 border-[#2D5337]/30 text-[#2D5337]' : 'bg-[#18261A] border-[#3F593A]/60 text-emerald-300'
             }`}>
@@ -522,12 +522,22 @@ export default function StoreDetailView({ id, shops, appliedVoucher, hasValidKey
             >
               {t('store.viewMenu', 'Thực đơn')}
             </button>
-            <button 
+            {/* Only Mobler partner shops take bookings; other listed places get directions instead. */}
+            {shop.isPartner === false ? (
+              <button
+                onClick={(e) => openGoogleMaps(shop, e)}
+                className="p-3.5 rounded-xl font-[Arial,Helvetica,sans-serif] text-sm font-bold normal-case tracking-normal text-white bg-[#800020] hover:bg-[#68001a] active:scale-[0.98] transition-all shadow-sm"
+              >
+                {t('home.directions', 'Chỉ đường')}
+              </button>
+            ) : (
+            <button
               onClick={() => onNavigate({ name: 'booking', id: shop.id, initialVoucher: appliedVoucher })}
               className="p-3.5 rounded-xl font-[Arial,Helvetica,sans-serif] text-sm font-bold normal-case tracking-normal text-white bg-[#800020] hover:bg-[#68001a] active:scale-[0.98] transition-all shadow-sm"
             >
               {appliedVoucher ? `${t('store.bookNow', 'Đặt bàn')} (-${formatMoney(appliedVoucher.discount, shop?.currency_code, language)})` : t('store.bookTableNow', 'Đặt bàn ngay')}
             </button>
+            )}
           </div>
         </div>
       </div>
@@ -567,7 +577,21 @@ export default function StoreDetailView({ id, shops, appliedVoucher, hasValidKey
                       isLight ? 'border-black/10 bg-[#F8F7F4]' : 'border-white/10 bg-[#221A14]'
                     }`}
                   >
-                    <img src={item.image} alt={item.name} className="w-16 h-16 object-cover rounded-lg border border-black/10 dark:border-white/10 shrink-0" />
+                    {/* Quán được phép tạo món không kèm ảnh. Khi đó phải vẽ ô trống,
+                        vì <img src=""> khiến trình duyệt tải lại chính trang này rồi
+                        hiện biểu tượng ảnh hỏng. */}
+                    {item.image ? (
+                      <img src={item.image} alt={item.name} className="w-16 h-16 object-cover rounded-lg border border-black/10 dark:border-white/10 shrink-0" />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className={`w-16 h-16 rounded-lg border shrink-0 flex items-center justify-center ${
+                          isLight ? 'border-black/10 bg-black/5 text-black/25' : 'border-white/10 bg-white/5 text-white/25'
+                        }`}
+                      >
+                        <ImageIcon size={20} />
+                      </div>
+                    )}
                     <div className="flex-1 flex flex-col justify-between">
                       <div>
                         <h4 className="font-bold text-xs">{item.name}</h4>

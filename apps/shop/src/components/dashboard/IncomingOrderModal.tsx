@@ -3,6 +3,8 @@ import { CalendarDays, Coffee, StickyNote, Users, Armchair, Check, X, CreditCard
 import { BookingDTO } from '@shared/booking';
 import { useMoney } from '../../hooks/useMoney';
 import { useShopI18n } from '../../i18n/useShopI18n';
+import { orderItemOptions } from '@shared/orderItem';
+import { localizeTableName } from '@shared/tableName';
 
 interface Props {
   booking: BookingDTO;
@@ -43,7 +45,7 @@ function ringOnce() {
  */
 export default function IncomingOrderModal({ booking: b, queueCount, busy, onAccept, onReject }: Props) {
   const { money } = useMoney();
-  const { t, tf, fmtDate } = useShopI18n();
+  const { t, tf, fmtDate, language } = useShopI18n();
   // Ring repeatedly until the shop acts on this request.
   useEffect(() => {
     ringOnce();
@@ -100,7 +102,7 @@ export default function IncomingOrderModal({ booking: b, queueCount, busy, onAcc
             <div className="flex items-center gap-1.5 text-gray-700"><CalendarDays size={14} className="text-amber-600" /> {fmtDate(b.date)}</div>
             <div className="flex items-center gap-1.5 text-gray-700 font-bold"><Coffee size={14} className="text-amber-600" /> {b.time}</div>
             <div className="flex items-center gap-1.5 text-gray-700"><Users size={14} className="text-amber-600" /> {tf('shop.live.guestsCount', { count: b.guests })}</div>
-            <div className="flex items-center gap-1.5 text-gray-700"><Armchair size={14} className="text-amber-600" /> {b.table_name || b.table_id || '—'}</div>
+            <div className="flex items-center gap-1.5 text-gray-700"><Armchair size={14} className="text-amber-600" /> {b.table_name ? localizeTableName(b.table_name, t) : b.table_id || '—'}</div>
           </div>
 
           {b.note && (
@@ -113,7 +115,7 @@ export default function IncomingOrderModal({ booking: b, queueCount, busy, onAcc
             <div className="text-xs text-gray-700 bg-gray-50 rounded-lg px-2.5 py-2">
               <p className="font-bold flex items-center gap-1.5 mb-1"><Coffee size={13} className="text-amber-600" /> {tf('shop.incoming.preorderCount', { count: itemCount })}</p>
               <ul className="pl-5 list-disc space-y-0.5">
-                {b.order.items.map((i, idx) => <li key={idx}>{i.quantity}× {i.name} <span className="text-gray-400">{i.options}</span></li>)}
+                {b.order.items.map((i, idx) => <li key={idx}>{i.quantity}× {i.name} <span className="text-gray-400">{orderItemOptions(i, language, t)}</span></li>)}
               </ul>
             </div>
           ) : null}
