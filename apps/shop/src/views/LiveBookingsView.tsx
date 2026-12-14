@@ -89,6 +89,8 @@ interface Props {
 
 /** A new booking, or a booking the guest asked to change: both wait on the shop's answer. */
 const needsAnswer = (b: BookingDTO) => b.status === 'pending' || b.change_request?.status === 'pending';
+/** One ring per new booking and one per edit the guest sends. */
+const announceKey = (b: BookingDTO) => b.change_request?.status === 'pending' ? `${b.id}:${b.change_request.requested_at}` : b.id;
 
 export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTill, visible = true }: Props) {
   const { money } = useMoney();
@@ -223,8 +225,9 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
   const seededRef = useRef(false);
 
   const announceNewBooking = useCallback((b: BookingDTO) => {
-    if (announcedRef.current.has(b.id)) return;
-    announcedRef.current.add(b.id);
+    const key = announceKey(b);
+    if (announcedRef.current.has(key)) return;
+    announcedRef.current.add(key);
     setFlashIds(prev => new Set(prev).add(b.id));
     window.setTimeout(() => setFlashIds(prev => { const n = new Set(prev); n.delete(b.id); return n; }), 8000);
     playChime();
@@ -251,7 +254,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
   const announceFromList = useCallback((pending: BookingDTO[]) => {
     if (!seededRef.current) {
       seededRef.current = true;
-      pending.forEach(b => announcedRef.current.add(b.id));
+      pending.forEach(b => announcedRef.current.add(announceKey(b)));
       return;
     }
     pending.forEach(b => announceNewBooking(b));
@@ -290,7 +293,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
       setCredit(Object.fromEntries(Object.entries(b.reliability || {}).flatMap(([id, r]) => (r.creditScore == null ? [] : [[id, r.creditScore]]))));
       setClock(b.clock);
       setTables(board);
-      const pending = all.bookings.filter(x => x.status === 'pending');
+      const pending = all.bookings.filter(needsAnswer);
       setPendingAll(pending);
       // The poll is the only route that still works when the stream is being buffered by
       // something between this browser and the server, so it has to be able to raise the
@@ -663,6 +666,12 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
                     {b.table_change && (
                       <p className={`mt-2 text-[11px] font-bold ${b.table_change.response === 'declined' ? 'text-rose-700' : b.table_change.response === 'accepted' ? 'text-emerald-700' : 'text-amber-700'}`}>
                         {b.table_change.from_name} → {b.table_change.to_name} · {t(`shop.live.reason_${b.table_change.reason}`)} · {t(b.table_change.response === 'declined' ? 'shop.live.changeDeclined' : b.table_change.response === 'accepted' ? 'shop.live.changeAccepted' : 'shop.live.changePending')}
+                      </p>
+                    )}
+                    {/* The guest's own edit, kept apart from a table move the shop proposed (the line above). */}
+                    {b.change_request?.status === 'pending' && (
+                      <p className="mt-2 text-[11px] font-bold text-sky-700">
+                        {t('shop.incoming.changeKicker')}: {localizeTableName(b.table_name, t)} → {localizeTableName(b.change_request.table_name, t)} · {tf('shop.board.partyGuests', { n: b.change_request.guests })}
                       </p>
                     )}
                     {changing?.id === b.id && (
