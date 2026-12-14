@@ -80,16 +80,21 @@ function slotDuration(shop?: CoffeeShop): number {
 
 function buildAvailability(shop: CoffeeShop, date: string): AvailabilityResponse {
   const clock = clockForShopRecord(shop);
+  const published = db.getFloorPlan(shop.id)?.published;
+  const tables = db.getTablesByShopId(shop.id);
+  const liveFloorIds = new Set(tables.map(t => t.floor_id));
   return {
     shop_id: shop.id,
     date,
     slot_duration_min: slotDuration(shop),
     shop_today: clock.today,
     shop_now: clock.now,
-    floors: (db.getFloorPlan(shop.id)?.published.floors || [])
+    floors: (published?.floors || [])
       .filter(f => !f.archived_at)
-      .map(f => ({ id: f.id, name: f.name, sort: f.sort })),
-    tables: db.getTablesByShopId(shop.id).map(t => ({
+      .map(f => ({ id: f.id, name: f.name, sort: f.sort, grid_cols: f.grid_cols, grid_rows: f.grid_rows })),
+    layouts: (published?.layouts || []).filter(l => tables.some(t => t.id === l.table_id)),
+    fixtures: (published?.fixtures || []).filter(x => liveFloorIds.has(x.floor_id)),
+    tables: tables.map(t => ({
       id: t.id,
       code: t.code,
       floor_id: t.floor_id,

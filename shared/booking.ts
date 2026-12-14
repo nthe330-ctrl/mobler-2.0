@@ -3,6 +3,7 @@
  * Keeping these in one place guarantees both apps agree on statuses and on how a
  * table/time slot is considered "taken".
  */
+import type { Fixture, TableLayout } from './floorPlan';
 
 /** `admin` is its own account type: an admin is never also a shop owner or a customer. */
 export type AccountType = 'customer' | 'shop' | 'admin';
@@ -316,7 +317,10 @@ export interface AvailabilityResponse {
   /** "today" and "now" in the shop's timezone, so clients can grey out past slots. */
   shop_today: string;
   shop_now: string;
-  floors: { id: string; name: string; sort: number }[];
+  floors: { id: string; name: string; sort: number; grid_cols: number; grid_rows: number }[];
+  /** Where each listed table sits, and the walls/doors around them, so guests see the room. */
+  layouts: TableLayout[];
+  fixtures: Fixture[];
   tables: AvailabilityTable[];
   /** Active bookings for the day — no personal data, only what is needed to compute availability. */
   reservations: { table_id: string; time: string }[];

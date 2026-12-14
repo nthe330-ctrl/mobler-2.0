@@ -1,9 +1,11 @@
 import { AvailabilityResponse, AvailabilityTable } from '@shared/booking';
 import { useLanguage } from '@shared/context/LanguageContext';
+import FloorPlanView from '@shared/components/FloorPlanView';
+import type { DiningTable } from '@shared/floorPlan';
 
 /**
- * The shop's real tables, by floor, as the server publishes them.
- * shortcut: a list, not a drawn floor plan — the shared plan view (floor plan tier 2) replaces it.
+ * The shop's real tables, by floor, as the server publishes them: the drawn room to tap,
+ * and the same tables as buttons below it for keyboards and screen readers.
  */
 export default function TablePicker({ availability, selectedId, onSelect, isAvailable, isLight }: {
   availability: AvailabilityResponse | null;
@@ -18,6 +20,16 @@ export default function TablePicker({ availability, selectedId, onSelect, isAvai
     return <p className="text-sm text-slate-500 py-4 text-center">{t('booking.noTablesYet', 'Quán chưa mở bàn để đặt online.')}</p>;
   }
   const floors = [...availability.floors].sort((a, b) => a.sort - b.sort);
+  const plan = {
+    floors: availability.floors,
+    tables: availability.tables.map(tb => ({ ...tb, status: 'active' }) as DiningTable),
+    layouts: availability.layouts,
+    fixtures: availability.fixtures
+  };
+  const pick = (id: string) => {
+    const tb = availability.tables.find(x => x.id === id);
+    if (tb && isAvailable(id)) onSelect(tb);
+  };
   return (
     <div className="flex flex-col gap-3">
       {floors.map(floor => {
@@ -26,6 +38,16 @@ export default function TablePicker({ availability, selectedId, onSelect, isAvai
         return (
           <section key={floor.id}>
             <h4 className={`text-xs font-bold uppercase tracking-widest mb-2 ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}>{floor.name}</h4>
+            {tables.some(tb => availability.layouts.some(l => l.table_id === tb.id)) && (
+              <FloorPlanView
+                plan={plan}
+                floorId={floor.id}
+                selected={selectedId ? { kind: 'table', id: selectedId } : null}
+                onSelect={item => item?.kind === 'table' && pick(item.id)}
+                tableColor={id => (id === selectedId ? '#fecaca' : isAvailable(id) ? '#ecfdf5' : '#e7e5e4')}
+                className="w-full h-auto mb-2 rounded-xl"
+              />
+            )}
             <div className="grid grid-cols-3 gap-2">
               {tables.map(tb => {
                 const free = isAvailable(tb.id);

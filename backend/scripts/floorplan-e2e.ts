@@ -73,6 +73,9 @@ await run(3985, async call => {
   const avail = (await call('GET', `/shops/${a.shopId}/availability?date=${day}`)).data;
   check('booking still holds the same table after a rename (rule 1)',
     avail.reservations.some((r: any) => r.table_id === 't3') && avail.tables.find((t: any) => t.id === 't3')?.code === 'A3');
+  check('guests get one layout per listed table, and the fixtures, to draw the room',
+    avail.layouts.length === avail.tables.length && avail.layouts.every((l: any) => avail.tables.some((t: any) => t.id === l.table_id)) &&
+    avail.fixtures.length === withFixture.fixtures.length && avail.floors.every((fl: any) => fl.grid_cols > 0), avail);
 
   const dropped = plan(); dropped.tables.splice(7, 1); dropped.layouts.splice(7, 1);
   check('a published table cannot be deleted', (await publishPlan(dropped)).data.code === 'FLOORPLAN_TABLE_REMOVED');
