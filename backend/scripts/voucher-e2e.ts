@@ -89,12 +89,13 @@ await run(3988, async call => {
   const stale = (await call('GET', url, undefined, a.token)).data.items;
   check('using a voucher increments usedCount', stale.find((v: any) => v.code === 'NOW')?.usedCount === 1);
   // perCustomerLimit defaults to 1: the same customer cannot use NOW again.
-  check('perCustomerLimit reached → no discount on the 2nd order', (await order('NOW')).data.order?.discount === 0);
+  // RWD-27 (owner 14/12/2026): refused with the reason and the full total, so the app can ask before booking.
+  { const r = await order('NOW'); check('perCustomerLimit reached → 2nd order refused: VOUCHER_ALREADY_USED', r.status === 409 && r.data.code === 'VOUCHER_ALREADY_USED' && r.data.detail?.total > 0, r.data); }
   check('perCustomerLimit reached → validate 404 for that customer', (await validate('NOW', 100000, c.token)).status === 404);
   const c2 = await newCustomer(call, 'Khách Hai');
   check('another customer can still use it', (await order('NOW', 'x', c2.token)).data.order?.discount === 5000);
   await call('PUT', url, { items: stale.map((v: any) => ({ ...v, usedCount: 0 })) }, a.token);
   check('re-saving a stale list does not roll usedCount back', (await call('GET', url, undefined, a.token)).data.items.find((v: any) => v.code === 'NOW')?.usedCount === 2);
-  check('POST /orders respects minOrderValue (10k order, no discount)', (await order('MIN50', 'y')).data.order?.discount === 0);
+  { const r = await order('MIN50', 'y'); check('POST /orders respects minOrderValue: refused, VOUCHER_MIN_ORDER', r.status === 409 && r.data.code === 'VOUCHER_MIN_ORDER', r.data); }
   check('POST /orders code match is case-insensitive', (await order('pct', 'y')).data.order?.discount === 5000);
 });

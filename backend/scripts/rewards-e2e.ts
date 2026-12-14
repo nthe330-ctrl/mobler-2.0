@@ -220,7 +220,9 @@ sc(20, 'Mã cố định dưới minimum', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   const v = await validate(u, s, 'F80', 60);
   const r = await order(u, s, [['c', 1]], 'F80');
-  x.expect(v.status === 400 && r.data.order?.discount === 0 && r.data.order.total === 60 && voucher(s, 'F80').usedCount === 0, 'kiểm tra mã báo thiếu minimum; đơn 60, không tiêu lượt', [v.status, ...disc(r)]);
+  x.expect(v.status === 400 && r.data.code === 'VOUCHER_MIN_ORDER' && r.data.detail?.total === 60 && r.status === 409 && !db.getOrdersByShopId(s.id).length && voucher(s, 'F80').usedCount === 0, 'báo thiếu tối thiểu + tổng mới 60 trước khi đặt; không tạo đơn, không tiêu lượt', [v.status, r.status, r.data.code]);
+  const anyway = await order(u, s, [['c', 1]]);
+  x.expect(anyway.data.order?.total === 60, '"Vẫn đặt": đặt lại không mã, 60', anyway.data.order?.total);
 });
 sc(21, 'Mã cố định hợp lệ', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
@@ -236,26 +238,25 @@ sc(23, 'Dưới minimum một đơn vị', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   const v = await validate(u, s, 'P10', 199);
   const r = await order(u, s, [['x199', 1]], 'P10');
-  x.expect(v.status === 400 && r.data.order?.total === 199 && r.data.order.discount === 0 && voucher(s, 'P10').usedCount === 0, '199: từ chối, không tiêu lượt', [v.status, ...disc(r)]);
+  x.expect(v.status === 400 && r.data.code === 'VOUCHER_MIN_ORDER' && r.data.detail?.total === 199 && voucher(s, 'P10').usedCount === 0, '199: từ chối kèm tổng 199, không tiêu lượt', [v.status, r.status, r.data.code]);
 });
 sc(24, 'Voucher chưa bắt đầu', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   const v = await validate(u, s, 'FUTURE', 500);
   const r = await order(u, s, [['a', 5]], 'FUTURE');
-  x.expect(v.status === 404 && r.data.order?.discount === 0 && !r.data.order.voucher_code && voucher(s, 'FUTURE').usedCount === 0, 'từ chối, không ghi vào đơn, không tiêu lượt', [v.status, ...disc(r)]);
-  x.note(`lý do khách thấy: "${v.data.error}" (gộp chung "không hợp lệ/đã dùng/hết hạn", không nói rõ "chưa đến ngày")`);
+  x.expect(v.data.code === 'VOUCHER_NOT_STARTED' && r.data.code === 'VOUCHER_NOT_STARTED' && r.status === 409 && !db.getOrdersByShopId(s.id).length && voucher(s, 'FUTURE').usedCount === 0, 'nói rõ "chưa đến ngày", không tạo đơn, không tiêu lượt', [v.data.code, r.data.code]);
 });
 sc(25, 'Voucher hết hạn', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   const v = await validate(u, s, 'EXPIRED', 500);
   const r = await order(u, s, [['a', 5]], 'EXPIRED', { discount: 50 });
-  x.expect(v.status === 404 && r.data.order?.discount === 0 && r.data.order.total === 500, 'từ chối, không giảm dù máy khách gửi discount', [v.status, ...disc(r)]);
+  x.expect(v.data.code === 'VOUCHER_EXPIRED' && r.data.code === 'VOUCHER_EXPIRED' && r.data.detail?.total === 500 && r.status === 409 && !db.getOrdersByShopId(s.id).length, 'báo hết hạn + tổng 500, không giảm dù máy khách gửi discount', [v.data.code, r.data.code]);
 });
 sc(26, 'Hết tổng hạn mức', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   addVoucher(s, V('FULL', { discountValue: 10, usageLimit: 3, usedCount: 3 }));
   const r = await order(u, s, [['a', 3]], 'FULL');
-  x.expect(r.data.order?.discount === 0 && voucher(s, 'FULL').usedCount === 3, 'hết lượt: không giảm, không vượt hạn mức', disc(r));
+  x.expect(r.data.code === 'VOUCHER_EXHAUSTED' && r.status === 409 && !db.getOrdersByShopId(s.id).length && voucher(s, 'FULL').usedCount === 3, 'hết lượt: không đặt được, báo hết lượt', [r.status, r.data.code]);
 });
 sc(27, 'Giới hạn mỗi khách', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
@@ -263,8 +264,9 @@ sc(27, 'Giới hạn mỗi khách', async x => {
   const a = await order(u, s, [['a', 3]], 'ONE');
   const v = await validate(u, s, 'ONE', 300);
   const b = await order(u, s, [['a', 3]], 'ONE');
-  x.expect(a.data.order?.discount === 30 && v.status === 404 && b.data.order?.discount === 0, 'lần hai bị từ chối ở máy chủ', [disc(a), v.status, disc(b)]);
-  x.expect(b.status !== 201 || b.data.code, 'đơn thứ hai báo rõ mã không còn dùng được (không lặng lẽ thu đủ tiền)', disc(b));
+  // Owner's decision 14/12/2026: ask before booking — reason and new total; "Vẫn đặt" sends it again without the code.
+  x.expect(a.data.order?.discount === 30 && v.data.code === 'VOUCHER_ALREADY_USED', 'lần hai bị từ chối ở máy chủ, nói rõ "bạn đã dùng"', [disc(a), v.data.code]);
+  x.expect(b.status === 409 && b.data.code === 'VOUCHER_ALREADY_USED' && b.data.detail?.total === 300 && db.getOrdersByUserId(u.id).length === 1, 'đơn thứ hai chưa tạo; trả lý do và tổng mới 300', [b.status, b.data.code, b.data.detail]);
 });
 sc(28, 'Hai thiết bị tranh lượt cuối', async x => {
   const s = await shop(x); const u1 = await makeCustomer(x), u2 = await makeCustomer(x);
@@ -272,8 +274,11 @@ sc(28, 'Hai thiết bị tranh lượt cuối', async x => {
   const [a, b] = await Promise.all([order(u1, s, [['a', 3]], 'LAST'), order(u2, s, [['a', 3]], 'LAST')]);
   const got = [a, b].filter(r => r.data.order?.discount > 0).length;
   x.expect(got === 1 && voucher(s, 'LAST').usedCount === 2, 'đúng một lượt được ghi', [disc(a), disc(b), voucher(s, 'LAST').usedCount]);
+  // Owner's decision 14/12/2026: the later guest cannot book with it and is told the voucher ran out.
   const loser = [a, b].find(r => !(r.data.order?.discount > 0));
-  x.expect(loser && loser.status !== 201, 'khách thua được báo trước khi chốt (không tạo đơn đủ giá lặng lẽ)', loser && disc(loser));
+  x.expect(loser?.status === 409 && loser.data.code === 'VOUCHER_EXHAUSTED' && db.getOrdersByShopId(s.id).length === 1, 'người sau không đặt được, báo "voucher đã hết lượt"', loser && [loser.status, loser.data.code]);
+  const late = await bookWith(u2, s, 't4a', '18:00', [{ id: 'a', name: 'Cà phê A', price: 100, quantity: 3 }], 'LAST');
+  x.expect(late.data.code === 'VOUCHER_EXHAUSTED' && !late.data.booking, 'đặt bàn với mã đã hết lượt cũng bị chặn', late.data.code);
 });
 sc(29, 'Chỉ validate, chưa đặt', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
@@ -333,7 +338,7 @@ sc(35, 'Món tặng không còn bán', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   await rawCall('PUT', `/merchant/shops/${s.id}/menu`, { items: MENU.map(m => (m.id === 'c' ? { ...m, isAvailable: false } : m)) }, s.T);
   const r = await order(u, s, [['a', 2]], 'FREE-C');
-  x.expect(!r.data.order?.voucher_code && voucher(s, 'FREE-C').usedCount === 0, 'từ chối ưu đãi, không tiêu lượt', [...disc(r), voucher(s, 'FREE-C').usedCount]);
+  x.expect(r.data.code === 'VOUCHER_NO_GIFT_ITEM' && voucher(s, 'FREE-C').usedCount === 0, 'từ chối ưu đãi (báo không có món tặng), không tiêu lượt', [r.data.code, voucher(s, 'FREE-C').usedCount]);
 });
 sc(36, 'Huỷ booking dùng voucher', async x => {
   // Owner's decision 14/12/2026: cancelling burns the code.

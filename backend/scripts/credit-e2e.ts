@@ -104,7 +104,10 @@ try {
   const moveTo = (id: string, offset: number) => {
     const c = clockForShop(shopId);
     const [h, m] = c.now.split(':').map(Number);
-    db.updateBooking(id, { date: c.today, time: hhmm(Math.max(0, Math.min(1439, h * 60 + m + offset))) });
+    // Cross midnight instead of clamping: near 00:00 a clamped "2h ago" was not in the past at all.
+    const t = h * 60 + m + offset, days = Math.floor(t / 1440);
+    const date = new Date(Date.parse(c.today + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
+    db.updateBooking(id, { date, time: hhmm(t - days * 1440) });
   };
   // Each party ends its visit, so the next booking on the same auto-assigned table can be seated (one open party per table).
   const checkIn = async (id: string) => {

@@ -210,7 +210,7 @@ async function main() {
     const again = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 100000 }, T);
     check('used voucher cannot be reused', again.status === 404);
     const fake = await call('POST', '/bookings', { shop_id: shopId, date: isoInDays(3), time: '14:00', table_id: 't5', guests: 2, deposit_fee: 20000, voucher_applied: { code: 'KHONGCO', discount: 50000 }, discount_amount: 50000 }, T);
-    check('unknown voucher codes give no discount', fake.data.booking.discount_amount === 0 && !fake.data.booking.voucher_applied, fake.data.booking);
+    check('unknown voucher codes are refused with a reason, nothing booked', fake.status === 409 && fake.data.code === 'VOUCHER_INVALID' && !fake.data.booking, fake.data);
 
     console.log('\nMissions need a real QR check-in, and pay for it exactly once');
     const night = await call('POST', '/bookings', { shop_id: shopId, date, time: '23:00', table_id: 't6', guests: 2 }, T);

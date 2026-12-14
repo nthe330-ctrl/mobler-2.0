@@ -277,4 +277,4 @@ Còn chờ: #20 (nhắc khách vãng lai trả bàn), tiếp cận/xe lăn, ghé
 7. Gộp đơn: mỗi phần giữ giảm giá và mã của mình; điểm chỉ tính một lần.
 8. Hoàn tiền: quản lý trở lên, có lý do và nhật ký; điểm hạng như trước giao dịch (mua hàng không sinh điểm), credit không đổi.
 9. Huỷ đặt bàn thì mất luôn mã đã dùng.
-Chưa quyết: mã không còn dùng được lúc đặt (RWD-27/28) hiện vẫn tạo đơn đủ giá mà không báo.
+10. Mã không dùng được lúc đặt: hết lượt chung (RWD-28) thì người sau không đặt được, báo "Voucher đã hết lượt sử dụng"; các trường hợp khác (đã dùng, hết hạn, chưa tới ngày, chưa đủ tối thiểu, không có món tặng — RWD-27) thì không tạo đơn, ứng dụng nêu lý do + tổng mới với nút "Vẫn đặt" / "Quay lại".

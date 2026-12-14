@@ -331,6 +331,8 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
     ? { ...rawAvailability, reservations: rawAvailability.reservations.filter(r => !(r.table_id === editBooking.table_id && r.time === editBooking.time)) }
     : rawAvailability, [rawAvailability, editBooking]);
   const [voucherDropAsk, setVoucherDropAsk] = useState<string | null>(null);
+  /** RWD-27: the code could not be applied when booking; book at the full price or go back. */
+  const [voucherAsk, setVoucherAsk] = useState<{ reason: string; code: string; total: number } | null>(null);
   const [editSending, setEditSending] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<{ code?: string; message: string } | null>(null);
   const [liveStatus, setLiveStatus] = useState<RealtimeStatus>('connecting');
@@ -445,8 +447,9 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
     }
   };
 
-  const handleCompleteBookingAndVerify = async () => {
+  const handleCompleteBookingAndVerify = async (withoutVoucher = false) => {
     setSubmitError(null);
+    setVoucherAsk(null);
     if (!isAuthenticated) {
       openAuthModal('login', {
         reason: t('booking.signInPrompt', 'Đăng nhập hoặc tạo tài khoản khách hàng để quán nhận được yêu cầu đặt bàn của bạn.'),
@@ -470,7 +473,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
         table_id: selectedTable?.id,
         note: bookingNote || undefined,
         order: orderPayload(),
-        voucher_applied: appliedVoucher || undefined,
+        voucher_applied: (!withoutVoucher && appliedVoucher) || undefined,
         payment_method: paymentMethod,
         deposit_fee: depositFee,
         discount_amount: discountAmount,
@@ -519,6 +522,16 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
       if (err?.code === 'SLOT_PAST' || err?.code === 'DATE_PAST') {
         if (err.data?.availability) setAvailability(err.data.availability);
         setStep('table');
+      }
+      // RWD-28: someone took the last use first; this guest cannot book with it.
+      if (err?.code === 'VOUCHER_EXHAUSTED') {
+        setAppliedVoucher(null);
+        setSubmitError(t('booking.voucherExhausted', 'Voucher đã hết lượt sử dụng'));
+        return;
+      }
+      if (typeof err?.code === 'string' && err.code.startsWith('VOUCHER_')) {
+        setVoucherAsk({ reason: err.code, code: err.data?.detail?.code || appliedVoucher?.code || '', total: Number(err.data?.detail?.total) || 0 });
+        return;
       }
       setSubmitError(err?.message || t('booking.failed', 'Đặt bàn thất bại, vui lòng thử lại'));
     }
@@ -983,6 +996,16 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
             <div role="alert" className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs bg-rose-50 text-rose-700 border-rose-300">
               <AlertCircle size={15} className="mt-0.5 shrink-0" />
               <span>{liveNotice}</span>
+            </div>
+          )}
+          {voucherAsk && (
+            <div role="alertdialog" className="rounded-xl border px-3 py-2.5 text-xs space-y-2 bg-amber-50 text-amber-900 border-amber-300">
+              <p className="font-bold">{t(`booking.voucherAsk.${voucherAsk.reason}`, t('booking.voucherAsk.VOUCHER_INVALID', 'Mã {code} không hợp lệ.')).replace('{code}', voucherAsk.code)}</p>
+              <p>{t('booking.voucherAskTotal', 'Tổng mới: {total}').replace('{total}', formatMoney(voucherAsk.total, shop?.currency_code, language))}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => { setAppliedVoucher(null); handleCompleteBookingAndVerify(true); }} disabled={isSubmitting} className="py-2 rounded-lg font-bold bg-amber-600 text-white min-h-[40px]">{t('booking.voucherBookAnyway', 'Vẫn đặt')}</button>
+                <button type="button" onClick={() => setVoucherAsk(null)} className="py-2 rounded-lg font-bold border border-amber-300 min-h-[40px]">{t('booking.edit.back', 'Quay lại')}</button>
+              </div>
             </div>
           )}
           {voucherDropAsk !== null && (
@@ -2437,7 +2460,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
         }`}>
           <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
             <button 
-              onClick={handleCompleteBookingAndVerify}
+              onClick={() => handleCompleteBookingAndVerify()}
               disabled={isSubmitting || !!availabilityError}
               className={`w-full py-3.5 md:py-4 rounded-xl font-bold text-sm text-white shadow-md flex items-center justify-center gap-2 transition-all ${
                 isLight ? 'bg-gradient-to-r from-[#800020] to-[#6B0D1B] hover:from-[#6B0D1B] hover:to-[#500A14]' : 'bg-gradient-to-r from-[#B88645] to-[#8B6E4E] hover:from-[#966D38] hover:to-[#735A40]'

@@ -214,6 +214,36 @@ function resolveVoucher(code: string, shopId: string | undefined, userId: string
   return v;
 }
 
+/**
+ * Why a code the guest sent cannot be applied, or null when it can. The order or booking is then
+ * refused with the reason instead of going through at full price (owner 14/12/2026, RWD-27/28):
+ * the app asks "still book at X?" (Vẫn đặt / Quay lại), except for VOUCHER_EXHAUSTED, where the
+ * later of two guests racing for the last use simply cannot book with it. Node runs one request
+ * at a time and the use is counted in the same request, so the later guest is the one refused.
+ */
+function voucherRefusal(code: unknown, shopId: string, userId: string | undefined, value: number, lines: PricedLine[] = [], personalOk = true) {
+  const no = (c: string, error: string, extra: Record<string, unknown> = {}) => ({ code: c, error, detail: { code: String(code || '').toUpperCase(), ...extra } });
+  const v = resolveVoucher(String(code || ''), shopId, userId);
+  if (v && (personalOk || !v.personal)) {
+    if (v.min_order && value < v.min_order) return no('VOUCHER_MIN_ORDER', `Đơn hàng tối thiểu để áp dụng mã là ${v.min_order.toLocaleString('vi-VN')}`, { min_order: v.min_order });
+    if (!voucherApplies(v, Math.round(voucherDiscount(v, value, lines)))) return no('VOUCHER_NO_GIFT_ITEM', 'Đơn chưa có món được tặng của mã này');
+    return null;
+  }
+  const wanted = String(code || '').trim().toUpperCase();
+  const today = new Date().toISOString().slice(0, 10);
+  const s: any = (db.getShopCollection(shopId, 'vouchers') as any[]).find(x => String(x.code).toUpperCase() === wanted);
+  if (s) {
+    if (s.usageLimit > 0 && (s.usedCount || 0) >= s.usageLimit) return no('VOUCHER_EXHAUSTED', 'Voucher đã hết lượt sử dụng');
+    if (userId && s.perCustomerLimit > 0 && voucherUsesBy(userId, shopId, wanted) >= s.perCustomerLimit) return no('VOUCHER_ALREADY_USED', 'Bạn đã dùng mã này');
+    if (s.endDate && s.endDate.slice(0, 10) < today) return no('VOUCHER_EXPIRED', 'Mã đã hết hạn');
+    if (s.startDate && s.startDate.slice(0, 10) > today) return no('VOUCHER_NOT_STARTED', 'Mã chưa đến ngày dùng');
+  }
+  const mine: any = userId ? ((db.findUserById(userId) as any)?.wallet_vouchers || []).find((x: any) => String(x.code).toUpperCase() === wanted) : undefined;
+  if (mine?.status === 'used') return no('VOUCHER_ALREADY_USED', 'Bạn đã dùng mã này');
+  if (mine?.status === 'expired' || (mine && new Date(mine.expires_at).getTime() < Date.now())) return no('VOUCHER_EXPIRED', 'Mã đã hết hạn');
+  return no('VOUCHER_INVALID', 'Mã giảm giá không hợp lệ');
+}
+
 /** How many live bookings/orders this customer already placed at this shop with this code. */
 function voucherUsesBy(userId: string, shopId: string, code: string): number {
   const same = (c?: string) => String(c || '').toUpperCase() === code;
@@ -895,13 +925,12 @@ export function registerCoreRoutes(app: Express) {
       let voucher_applied: any = undefined;
       let discount_amount = 0;
       if (body.voucher_applied?.code) {
-        const v = resolveVoucher(body.voucher_applied.code, String(shop_id || ''), req.user!.userId);
         const orderValue = (priced?.subtotal || 0) + (Number(deposit_fee) || 0);
-        const d = v ? Math.round(voucherDiscount(v, orderValue, priced?.lines)) : 0;
-        if (v && (!v.min_order || orderValue >= v.min_order) && voucherApplies(v, d)) {
-          discount_amount = d;
-          voucher_applied = { code: v.code, discount: discount_amount, label: v.title };
-        }
+        const refused = voucherRefusal(body.voucher_applied.code, String(shop_id || ''), req.user!.userId, orderValue, priced?.lines);
+        if (refused) return res.status(409).json({ ...refused, detail: { ...refused.detail, total: orderValue } });
+        const v = resolveVoucher(body.voucher_applied.code, String(shop_id || ''), req.user!.userId)!;
+        discount_amount = Math.round(voucherDiscount(v, orderValue, priced?.lines));
+        voucher_applied = { code: v.code, discount: discount_amount, label: v.title };
       }
       const guests = Math.max(1, Math.min(50, Number(body.guests) || 2));
       const shop = db.getShopById(String(shop_id || ''));
@@ -1266,12 +1295,12 @@ export function registerCoreRoutes(app: Express) {
     let discount = 0;
     let appliedCode: string | undefined;
     if (voucher_code) {
-      const voucher = resolveVoucher(String(voucher_code), shop.id, req.user!.userId);
-      const d = voucher ? Math.round(Math.min(voucherDiscount(voucher, subtotal, formattedItems), subtotal)) : 0;
-      if (voucher && !voucher.personal && (!voucher.min_order || subtotal >= voucher.min_order) && voucherApplies(voucher, d)) {
-        discount = d;
-        appliedCode = voucher.code;
-      }
+      // Reward vouchers are for bookings; an app order takes shop and Mobler codes.
+      const refused = voucherRefusal(voucher_code, shop.id, req.user!.userId, subtotal, formattedItems, false);
+      if (refused) return res.status(409).json({ ...refused, detail: { ...refused.detail, total: subtotal } });
+      const voucher = resolveVoucher(String(voucher_code), shop.id, req.user!.userId)!;
+      discount = Math.round(Math.min(voucherDiscount(voucher, subtotal, formattedItems), subtotal));
+      appliedCode = voucher.code;
     }
 
     const newOrder: OrderRecord = {
@@ -1319,17 +1348,12 @@ export function registerCoreRoutes(app: Express) {
   app.post('/api/vouchers/validate', optionalAuthenticateToken, (req: AuthRequest, res: Response) => {
     const { code, shop_id, order_value = 0, items } = req.body || {};
     if (!code) return res.status(400).json({ error: 'Vui lòng cung cấp mã voucher' });
-    const voucher = resolveVoucher(code, shop_id, req.user?.accountType === 'customer' ? req.user.userId : undefined);
-    if (!voucher) return res.status(404).json({ error: 'Mã giảm giá không hợp lệ, đã dùng hoặc đã hết hạn' });
-    if (voucher.min_order && Number(order_value) < voucher.min_order) {
-      return res.status(400).json({ error: `Đơn hàng tối thiểu để áp dụng mã là ${voucher.min_order.toLocaleString('vi-VN')}đ` });
-    }
+    const userId = req.user?.accountType === 'customer' ? req.user.userId : undefined;
     const priced = shop_id ? pricedPreorder(String(shop_id), { items }) : undefined;
-    const calculatedDiscount = Math.round(voucherDiscount(voucher, Number(order_value) || 0, priced?.lines));
-    if (!voucherApplies(voucher, calculatedDiscount)) {
-      return res.status(400).json({ error: 'Đơn chưa có món được tặng của mã này', code: 'VOUCHER_NO_GIFT_ITEM' });
-    }
-    res.json({ valid: true, voucher, calculatedDiscount });
+    const refused = voucherRefusal(code, String(shop_id || ''), userId, Number(order_value) || 0, priced?.lines || []);
+    if (refused) return res.status(['VOUCHER_MIN_ORDER', 'VOUCHER_NO_GIFT_ITEM'].includes(refused.code) ? 400 : 404).json(refused);
+    const voucher = resolveVoucher(code, shop_id, userId)!;
+    res.json({ valid: true, voucher, calculatedDiscount: Math.round(voucherDiscount(voucher, Number(order_value) || 0, priced?.lines)) });
   });
 
   /**
