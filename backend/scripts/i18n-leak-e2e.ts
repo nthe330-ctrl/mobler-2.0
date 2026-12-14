@@ -18,8 +18,10 @@ import {
 } from '../../shared/menuOptions';
 import { orderItemOptions, sanitizeOrderItem } from '../../shared/orderItem';
 import { localizeTableName } from '../../shared/tableName';
+import { localizeShopAddress } from '../../shared/shopAddress';
+import { SHOP_TRANSLATIONS } from '../../shared/data/translations';
 import { TRANSLATIONS } from '../../shared/context/LanguageContext';
-import { DIACRITIC, listSources, scanFile } from './i18nScan';
+import { DIACRITIC, REPO, listSources, scanFile } from './i18nScan';
 
 const PORT = 3989;
 const BASE = `http://127.0.0.1:${PORT}/api`;
@@ -104,6 +106,45 @@ console.log('\nTable names are written in the reader\'s language');
   }
   check('a name the shop typed is shown as typed', localizeTableName('VIP góc', tFor('en')) === 'VIP góc');
   check('a missing name is empty, not "undefined"', localizeTableName(undefined, tFor('en')) === '');
+}
+
+console.log("\nA shop's own address is never replaced by a hard-coded translation");
+{
+  /*
+   * The bug this guards (14/12/2026): translateShop() used to overwrite `name` and `address`
+   * from SHOP_TRANSLATIONS, a table keyed by shop id. A shop that moved could change its
+   * address in the dashboard and the guest went on reading the address the table was written
+   * with — for ever, on every language but the one the table happened to lack.
+   */
+  const src = fs.readFileSync(path.join(REPO, 'shared/context/LanguageContext.tsx'), 'utf8');
+  const body = src.slice(src.indexOf('const translateShop'), src.indexOf('const translateMenuItem'));
+  check('translateShop no longer takes `name` from the table', !/name:\s*localizedData\.name/.test(body));
+  check('translateShop no longer takes `address` from the table', !/address:\s*localizedData\.address/.test(body));
+  check('translateShop no longer takes `fullAddress` from the table', !/fullAddress:\s*localizedData\.fullAddress/.test(body));
+  check('it still translates the marketing copy', /tags:\s*localizedData\.tags/.test(body));
+  // The table still carries those strings; what changed is that nothing reads them as data.
+  check('the old table entry is still the one that caused this', !!SHOP_TRANSLATIONS['zh-TW']?.['1']?.address);
+}
+
+console.log('\nOnly the country word in an address is translated, from the shop\'s own parts');
+{
+  const taichung = {
+    address: '青海路11號, 西屯區, 台中市, Đài Loan',
+    address_country: 'TW', address_level1_name: '台中市', address_level2_name: '西屯區', address_detail: '青海路11號'
+  };
+  const expect: Record<string, string> = { 'zh-TW': '台灣', th: 'ไต้หวัน', en: 'Taiwan', vi: 'Đài Loan' };
+  for (const lang of LANGS) {
+    const out = localizeShopAddress(taichung, tFor(lang) as any);
+    check(`${lang}: "${out}" ends with ${expect[lang]}`, out.endsWith(expect[lang]), out);
+    check(`${lang}: the parts the shop typed are untouched`, out.startsWith('青海路11號, 西屯區, 台中市'), out);
+  }
+  for (const lang of FOREIGN) {
+    check(`${lang}: no Vietnamese left in the address`, !DIACRITIC.test(localizeShopAddress(taichung, tFor(lang) as any)));
+  }
+  check('a shop with no picked address keeps its stored line',
+    localizeShopAddress({ address: '27 Ngô Đức Kế, Quận 1' } as any, tFor('zh-TW') as any) === '27 Ngô Đức Kế, Quận 1');
+  check('an unknown country code does not print a translation key',
+    localizeShopAddress({ ...taichung, address_country: 'ZZ' } as any, tFor('en') as any) === taichung.address);
 }
 
 console.log('\nEvery key the code asks for exists in all four languages');
@@ -199,6 +240,32 @@ async function serverRounds() {
     check('unknown fields sent by the client are not stored', junk === 0, junk);
     check(`en / zh-TW / th: no Vietnamese in ${placed.length * 3} order lines`, leaks.length === 0, leaks.slice(0, 5));
     check(`en / zh-TW / th: no Vietnamese in ${bookings.length * 3} table names`, tableLeaks.length === 0, tableLeaks.slice(0, 5));
+
+    /*
+     * The shop moves. A guest must read the new address — this is the whole bug of
+     * 14/12/2026, end to end, against a real server instead of a mock.
+     */
+    console.log('\nThe shop moves, and the guest reads the new address');
+    const moved = await call('PUT', `/merchant/shops/${shopId}`, {
+      address_country: 'TW', address_level1_id: 'tw09', address_level2_id: '407', address_detail: '青海路11號'
+    }, shopToken);
+    check('the shop saves a picked address', moved.status === 200, moved.data);
+    check('the server composes the parts into one line',
+      String(moved.data?.shop?.address || '').startsWith('青海路11號, 西屯區, 台中市'), moved.data?.shop?.address);
+
+    const publicList = await call('GET', '/shops');
+    const seen = (publicList.data?.shops || []).find((s: any) => String(s.id) === String(shopId));
+    check('the guest list carries the shop', !!seen, publicList.status);
+    check('the guest gets the NEW address, not the old one',
+      String(seen?.address || '').includes('台中市') && !String(seen?.address || '').includes('台北市'), seen?.address);
+    check('the guest gets the parts too, so the country can be translated',
+      seen?.address_country === 'TW' && seen?.address_level2_name === '西屯區', {
+        c: seen?.address_country, l2: seen?.address_level2_name
+      });
+    for (const lang of FOREIGN) {
+      const line = localizeShopAddress(seen, tFor(lang) as any);
+      check(`${lang}: the address a guest reads has no Vietnamese — "${line}"`, !DIACRITIC.test(line), line);
+    }
   } catch (err) {
     failed++;
     console.error(err);

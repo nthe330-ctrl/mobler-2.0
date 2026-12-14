@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { CoffeeShop, MenuItem, Mood, SpecialModel, ShopStyle } from '../types';
 import { SHOP_UI_TRANSLATIONS } from './shopTranslations';
 import { SHOP_TRANSLATIONS, MENU_TRANSLATIONS, MOOD_TRANSLATIONS, CITY_TRANSLATIONS } from '../data/translations';
+import { localizeShopAddress } from '../shopAddress';
 
 export type Language = 'zh-TW' | 'th' | 'en' | 'vi';
 
@@ -647,6 +648,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     'settings.lightMode': '淺色模式',
     'auth.subtitle': '供訂位顧客使用',
     'auth.signIn': '登入',
+    'geo.country.VN': '越南',
+    'geo.country.TW': '台灣',
     'reset.title': '重設密碼',
     'reset.done': '密碼已更新。',
     'reset.signIn': '登入',
@@ -1800,6 +1803,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     'settings.lightMode': 'โหมดสว่าง',
     'auth.subtitle': 'สำหรับลูกค้าที่จองโต๊ะ',
     'auth.signIn': 'เข้าสู่ระบบ',
+    'geo.country.VN': 'เวียดนาม',
+    'geo.country.TW': 'ไต้หวัน',
     'reset.title': 'ตั้งรหัสผ่านใหม่',
     'reset.done': 'เปลี่ยนรหัสผ่านแล้ว',
     'reset.signIn': 'เข้าสู่ระบบ',
@@ -2953,6 +2958,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     'settings.lightMode': 'Light mode',
     'auth.subtitle': 'For customers booking a table',
     'auth.signIn': 'Sign in',
+    'geo.country.VN': 'Vietnam',
+    'geo.country.TW': 'Taiwan',
     'reset.title': 'Reset password',
     'reset.done': 'Password changed.',
     'reset.signIn': 'Sign in',
@@ -4106,6 +4113,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     'settings.lightMode': 'Chế độ sáng',
     'auth.subtitle': 'Dành cho khách hàng đặt bàn',
     'auth.signIn': 'Đăng nhập',
+    'geo.country.VN': 'Việt Nam',
+    'geo.country.TW': 'Đài Loan',
     'reset.title': 'Đặt lại mật khẩu',
     'reset.done': 'Đã đổi mật khẩu.',
     'reset.signIn': 'Đăng nhập',
@@ -4976,15 +4985,28 @@ export const LanguageProvider = ({
     if (!localizedData) {
       return {
         ...shop,
+        address: localizeShopAddress(shop, t),
         primaryModel: shop.primaryModel ? ((SPECIAL_MODEL_TRANSLATIONS[language]?.[shop.primaryModel] || shop.primaryModel) as SpecialModel) : undefined,
         primaryStyle: shop.primaryStyle ? ((STYLE_TRANSLATIONS[language]?.[shop.primaryStyle] || shop.primaryStyle) as ShopStyle) : undefined,
       };
     }
 
+    /*
+     * `name` and `address` are NOT taken from this table, on purpose.
+     *
+     * They used to be, and the effect was that a shop could change its address in the
+     * dashboard and the guest would go on reading the old one for ever: the table is keyed by
+     * shop id, so whatever shop 1 happened to be when these strings were written won the
+     * argument against the database. A shop's name and address are its own data, not
+     * interface text — the only thing to localize in an address is the country word, which
+     * localizeShopAddress does from the shop's own parts.
+     *
+     * What stays here is the marketing copy nobody but us writes: tags, the vibe, the AI
+     * summary, parking and hours notes.
+     */
     return {
       ...shop,
-      name: localizedData.name || shop.name,
-      address: localizedData.address || shop.address,
+      address: localizeShopAddress(shop, t),
       tags: localizedData.tags || shop.tags,
       primaryModel: shop.primaryModel ? ((SPECIAL_MODEL_TRANSLATIONS[language]?.[shop.primaryModel] || shop.primaryModel) as SpecialModel) : undefined,
       primaryStyle: shop.primaryStyle ? ((STYLE_TRANSLATIONS[language]?.[shop.primaryStyle] || shop.primaryStyle) as ShopStyle) : undefined,
@@ -5004,7 +5026,8 @@ export const LanguageProvider = ({
         } : shop.aiIntel?.workAndTech,
         googleMapsData: shop.aiIntel?.googleMapsData ? {
           ...shop.aiIntel.googleMapsData,
-          fullAddress: localizedData.fullAddress || shop.aiIntel.googleMapsData.fullAddress,
+          // Same reason as `address` above: an address is data, so the hard-coded
+          // `localizedData.fullAddress` no longer overrides what the shop saved.
           parkingInfo: localizedData.parkingInfo || shop.aiIntel.googleMapsData.parkingInfo,
           hoursSummary: localizedData.hoursSummary || shop.aiIntel.googleMapsData.hoursSummary
         } : undefined

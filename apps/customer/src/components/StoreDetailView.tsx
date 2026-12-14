@@ -168,7 +168,9 @@ export default function StoreDetailView({ id, shops, appliedVoucher, hasValidKey
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold truncate">{s.name}</p>
                       <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-[#A48F7A]'}`}>
-                        {s.address}
+                        {/* These suggestions are raw shops, so they need the same address
+                            localization the shop above gets from translateShop. */}
+                        {translateShop(s).address}
                       </p>
                     </div>
                     <div className="flex items-center gap-1 text-[11px] font-bold text-amber-500 flex-none">

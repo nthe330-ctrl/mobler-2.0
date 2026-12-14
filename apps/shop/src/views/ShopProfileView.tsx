@@ -32,6 +32,7 @@ import { CURRENCIES, CURRENCY_CODES, currencyLabel, formatMoney, toCurrencyCode,
 import { useShopI18n } from '../i18n/useShopI18n';
 import { useApiError } from '../i18n/apiError';
 import LanguagePicker from '@shared/components/LanguagePicker';
+import { localizeShopAddress } from '@shared/shopAddress';
 import OpeningHoursPicker from '../components/dashboard/OpeningHoursPicker';
 import { EVERY_DAY_LABEL, DEFAULT_OPEN_RANGE, formatOpenRange } from '@shared/openingHours';
 import CurrencyChangeWarning from '../components/dashboard/CurrencyChangeWarning';
@@ -336,7 +337,9 @@ export default function ShopProfileView({ shop }: { shop: CoffeeShop }) {
             onChange={next => { setSaved(false); setAddr(next); }}
             inputCls={inputCls}
             disabled={saving}
-            preview={shop.address}
+            // The server composed this line with a Vietnamese country name; show it in the
+            // language the shop is working in, the same way the guest sees it.
+            preview={localizeShopAddress(shop, t)}
           />
           <label><span className="block text-xs font-bold text-gray-700 mb-1.5">{t('shop.profile.phone')}</span><input className={inputCls} value={form.phone} onChange={set('phone')} /></label>
           <div>
