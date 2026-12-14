@@ -55,6 +55,9 @@ await run(3985, async call => {
   check('outside the grid refused', (await problem(p => { p.layouts[0].x = 38; })).includes('OUT_OF_BOUNDS'));
   check('a quarter turn counts for bounds', (await problem(p => { p.layouts[0].w = 10; p.layouts[0].h = 2; p.layouts[0].y = 25; p.layouts[0].rotation = 90; })).includes('OUT_OF_BOUNDS'));
   check('table on table refused', (await problem(p => { p.layouts[1].x = 2; })).includes('TABLE_OVERLAP'));
+  const wc = plan(); wc.tables[0].zone_tags = ['wheelchair'];
+  check('a wheelchair table publishes and reaches the guest', (await publishPlan(wc)).status === 200 &&
+    (await call('GET', `/shops/${a.shopId}/availability?date=${day}`)).data.tables.find((t: any) => t.id === 't1')?.zone_tags.includes('wheelchair'));
   check('an unknown power outlet refused', (await problem(p => { p.tables[0].power = ['usb_c', 'nuclear']; })).includes('MALFORMED'));
   check('a javascript: table photo refused', (await problem(p => { p.tables[0].photo_url = 'javascript:alert(1)'; })).includes('MALFORMED'));
   check('a data: table photo refused', (await problem(p => { p.tables[0].photo_url = 'data:image/png;base64,AAAA'; })).includes('MALFORMED'));

@@ -1,4 +1,6 @@
 import fs from 'fs';
+import type { ChosenAddon } from '../../shared/menuAddons';
+import type { ComplaintRecord } from '../../shared/complaints';
 import path from 'path';
 import type { CurrencyCode } from '../../shared/currency';
 import bcrypt from 'bcryptjs';
@@ -116,7 +118,10 @@ export interface OrderRecord {
       size?: string;
       sugar?: string;
       ice?: string;
+      addons?: ChosenAddon[];
     };
+    /** Set when staff priced the line by hand (F07): the menu price it replaced. */
+    list_price?: number;
     note?: string;
   }[];
   subtotal: number;
@@ -276,6 +281,8 @@ export interface DatabaseSchema {
   /** Shop-side actions (staff changes, order status, …). Append-only; never edited or removed. */
   audit_logs?: AuditLogEntry[];
   service_sessions?: ServiceSession[];
+  /** Guests' complaints about bookings, seen by MOBLER support only. */
+  complaints?: ComplaintRecord[];
   /** One-time password reset links. Only the SHA-256 of the token is stored. */
   password_resets?: { id: string; user_id: string; token_hash: string; expires_at: string; used_at?: string; created_by: string; created_at: string }[];
   /**

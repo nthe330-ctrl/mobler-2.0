@@ -178,6 +178,12 @@ Bổ sung: `migration-test` (v13), `i18n-test` (đủ 4 ngôn ngữ). Suite "m�
 | Q9 Tiền cọc | Chờ PSP; cọc **không** ghi thành dòng tiền |
 | Q10 Render xoá đĩa | Chấp nhận cho giai đoạn thử |
 
+### Hạn chế đã biết và câu hỏi mới (sau B1.1)
+
+- **"Bàn đang giữ" (`heldFor` trong `backend/server/sessions.ts`)** nghĩa là: có booking `pending` hoặc `confirmed` trên bàn đó, **hôm nay**, mà |giờ booking − giờ quán hiện tại| < độ dài slot. Nó chặn cả khách sắp đến trong một slot tới lẫn khách đến muộn tới một slot. Test biên: booking ở +90 phút bị chặn, ở +slot+10 phút thì được.
+- **Chưa xét booking qua nửa đêm.** Chỉ so giờ trong ngày hôm nay của quán: booking 23:30 nhìn lúc 00:30, hay booking 00:30 ngày mai nhìn lúc 23:30, đều không bị coi là giữ bàn. Sửa khi có quán mở xuyên đêm.
+- **Câu hỏi mới (Q11):** booking `pending` (quán chưa xác nhận) có tính là giữ bàn không? Hiện đang **tính** (chặn khách vãng lai, cần quản lý cho phép). Nếu không tính thì một yêu cầu đặt chưa duyệt sẽ không cản được khách vãng lai.
+
 ### Câu hỏi gốc
 
 **Bốn mâu thuẫn ở mục 0 (M1–M4): cần quyết trước tiên.**
@@ -219,3 +225,43 @@ Thời gian dưới đây là thời gian agent làm, kèm test.
 | B1.11 e2e một ngày bán | 1 ngày | 60% | Ghép mọi phần |
 | **Tổng GĐ1** | **15–21 ngày** | **50%** | Rủi ro chính: hoá đơn điện tử và in, đều chặn bởi lựa chọn bên ngoài |
 | Postgres (khi đi chính thức) | 3–5 ngày | 55% | Theo `POS-PLAN.md` |
+
+## 6 lỗi từ bộ 50 tình huống (14/12/2026, `npm run test:scenarios`, 44 đạt / 6 lỗi)
+
+| # | Tình huống | Hiện tượng | Nguyên nhân | Cách xử lý đề xuất | Mức | Đổi luật nghiệp vụ? |
+|---|---|---|---|---|---|---|
+| 20 | Khách vãng lai ngồi T3 từ 15:30; khách U1 đã đặt T3 lúc 18:00 | Xếp khách vãng lai không kèm cảnh báo "phải trả bàn trước 18:00"; U1 tới vẫn được xếp sang T4 | `sessions.ts`, mở phiên khách vãng lai: phiên không có giờ phải rời | Khi xếp khách vãng lai vào bàn có lượt đặt sau trong ngày: ghi "phải rời trước HH:MM" trên phiên, hiện trên bảng bàn, nhắc nhân viên trước 15 phút | Trung bình | Có |
+| 21 | Như #20 nhưng lúc 18:00 quán kín bàn | U1 không có chỗ; 18:21 hệ thống tự ghi U1 "không đến" và đặt T3 thành "trống" trong khi khách vãng lai vẫn ngồi | (a) `noShow.ts` `releaseTable()` đổi trạng thái bàn mà không xét phiên đang mở; (b) chưa có cách giữ lượt đặt khi bàn bị quán chiếm | (a) Bộ nhả bàn bỏ qua bàn đang có phiên (sửa lỗi); (b) như #20, và không tự ghi "không đến" khi bàn của khách đang bị quán chiếm | **Nghiêm trọng** (bảng bàn báo trống khi có khách, có thể xếp nhóm thứ hai) | (a) Không; (b) Có |
+| 26 | Nhân viên bấm tay "có khách" cho T6 không có phiên | Được chấp nhận; bàn "có khách" mà không có lượt khách nào (xếp khách sau đó bị chặn đúng) | `coreRoutes.ts`, PUT `/tables/:code/status` còn nhận `occupied` | Chỉ cho đặt tay "trống" và "khoá"; "có khách" chỉ sinh ra từ lượt khách | Trung bình | Có (bỏ một thao tác tay) |
+| 27 | Nhân viên bấm tay "đã giữ" cho T7 | Được chấp nhận, và khách vãng lai vẫn xếp vào T7 không cần quản lý | Cùng đường trên; `sessions.ts` `tableRefusal()` không xét `reserved` | Bỏ "đã giữ" thủ công, hoặc coi như bàn đang giữ (cần quản lý + lý do) | Trung bình | Có |
+| 46 | Quán mở 18:00–02:00; U1 đặt T3 lúc 00:30 ngày hôm sau; 23:00 khách vãng lai xin T3 | Khách vãng lai được xếp vào T3 dù 90 phút nữa là giờ đặt | `sessions.ts` `heldFor()` chỉ so giờ trong ngày hôm nay của quán | So theo phút tuyệt đối, xét lượt đặt hôm nay và ngày mai | Trung bình | Không |
+| 50 | Khách UL (điểm tín nhiệm 40) và UZ (điểm 0, đang bị khoá) đặt bàn | Cả hai đặt miễn phí được | Cờ `CREDIT_SCORE_ENFORCE` mặc định tắt (`credit.ts` `creditEnforced`) | Bật khi có cổng thanh toán đặt cọc; trước đó chủ dự án quyết có chặn khách đang bị khoá không | Trung bình | Có |
+
+## Đổi bàn của lượt đặt (14/12/2026, đã làm)
+
+- Mọi nhân viên quầy (quản lý, thu ngân, phục vụ) đổi được bàn của lượt đặt chưa nhận bàn, có hiệu lực ngay; lý do chọn sẵn (sắp xếp sai, khách yêu cầu, bàn không dùng được, khác) + ghi thêm; ghi nhật ký `booking.change_table`.
+- Khách nhận thông báo và thấy hai nút Đồng ý / Không đồng ý trong lịch đặt. Quán không chờ câu trả lời.
+- Không đồng ý: hồ sơ quán ghi `booking.table_change_declined` ("Quán không chuẩn bị bàn"), quán nhận thông báo, khách được huỷ không bị trừ điểm.
+- Lỗi gốc BKG-50 (3 bước ghi khi nhận bàn ở bàn khác không gộp thành một) **chưa sửa**, để lượt sau theo quyết định chủ dự án.
+
+## Quyết định 14/12/2026 (tiếp)
+
+| # | Quyết định của chủ dự án | Đã làm |
+|---|---|---|
+| #50 | Khoá ngay khách đang bị khoá (0 điểm). Khách ≤ 50 điểm vẫn đặt miễn phí cho tới khi có cổng thanh toán. | `creditBlock()`: kiểm tra khoá chạy trước cờ `CREDIT_SCORE_ENFORCE`. |
+| #27 | Bàn đặt tay "giữ chỗ": hiện "Bàn đã giữ chỗ cho khách đặt sẵn" với hai nút Chấp nhận / Huỷ bỏ; chấp nhận thì ai cũng mở được. | `accept_reserved`, 409 `TABLE_RESERVED`, nhật ký `reserved_accepted`. |
+| Luật 2.1 (#46) | Thay luật cho mọi bàn đang giữ. Mọi nhân viên mở được sau câu hỏi "Còn N phút nữa khách đặt lúc HH:MM sẽ đến. Vẫn mở bàn?" (Đồng ý / Không). Chỉ hỏi khi khách đến trong vòng **≤ 90 phút**; trên 90 phút thì không hỏi. Tính cả qua nửa đêm. | `HOLD_AHEAD_MIN = 90`, `minutesUntil`, `accept_held`; nhật ký ghi `minutes_until_booking`. |
+| #21 | Không áp dụng hai đề xuất (a) và (b). Thay vào đó: khách có nút **khiếu nại với tổng đài MOBLER** trên lượt đặt đang hẹn, đã huỷ, không đến, bị từ chối hoặc hết hạn. Chỉ tổng đài thấy; quán không thấy. Lý do chọn sẵn + ghi thêm. Hội thoại qua lại trong trang quản trị, có thông tin khách (tên, điện thoại, email, điểm tín nhiệm, lịch sử lượt đặt). | `backend/server/complaints.ts`, `shared/complaints.ts`, `ComplaintPanel` (khách), `ComplaintsView` (quản trị), `npm run test:complaint`. |
+| #26 | Bỏ qua: đặt tay "đang có khách" là lỗi thao tác của nhân viên, không phải lỗi hệ thống. | — |
+
+Còn chờ: #20 (nhắc khách vãng lai trả bàn), tiếp cận/xe lăn, ghép bàn, đổi số khách, hàng chờ, BKG-50 (ghi nửa chừng), Q4, Q11.
+
+## Quyết định 14/12/2026 (tiếp)
+
+| # | Quyết định |
+|---|---|
+| Xe lăn (BKG-05/06) | Bàn có nhãn `wheelchair` trong `ZONE_TAGS` (sơ đồ hiện ♿). Khách có nút ghi chú sẵn "Ưu tiên vị trí cho xe lăn". Không có luật tự xếp; quán xếp theo ghi chú. |
+| BKG-15 sửa lượt đặt | Nút "Sửa thông tin đặt bàn" trong chi tiết lượt đặt. Không sửa giờ; sửa bàn/số người và món đặt trước. Gửi `POST /api/bookings/:id/change-request`; quán trả lời qua cùng hộp đổ chuông như đơn mới (`PUT /api/merchant/bookings/:id/change-request`). Không xếp lên bàn đã có người đặt hoặc đang có khách. Bàn mới không bị giữ trong lúc chờ, quán chấp nhận thì kiểm lại. Mã giảm giá dưới mức tối thiểu thì bỏ, khách được hỏi trước khi gửi. Sửa được tới giờ hẹn, mỗi lúc một yêu cầu. Chấp nhận thì huỷ đơn món cũ và tạo đơn mới. Sau khi đổi, luật hỏi 90 phút áp dụng như thường. |
+| BKG-45/47 hàng chờ | Không làm tính năng hàng chờ. Quán tự thương lượng; nhóm chia đôi vào trước/sau là hai phiên độc lập hoặc gộp đơn bằng chức năng có sẵn. #47: nhóm vãng lai chờ tới khi có bàn khác. |
+| F06 ghi chú nhanh | Bỏ. |
+| F07 đổi giá/giá mở | Quản lý trở lên, ghi nhật ký. Chưa làm (chờ chốt phạm vi B1.2). |

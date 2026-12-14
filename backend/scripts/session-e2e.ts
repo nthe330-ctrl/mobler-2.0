@@ -178,12 +178,12 @@ await run(3990, async call => {
   const soon = await book('t7', '14:30', today, 2);
   check('booking for later today made', !!soon?.id, soon);
   const plain = await seat('t7', 2);
-  check('a walk-in is refused on the held table', plain.status === 409 && plain.data.code === 'TABLE_HELD' && plain.data.detail?.time === '14:30', plain.data);
+  check('a walk-in on the held table is asked first (time + minutes until the guest)', plain.status === 409 && plain.data.code === 'TABLE_HELD' && plain.data.detail?.time === '14:30' && typeof plain.data.detail?.minutes === 'number', plain.data);
   check('the till cannot seat one there either', (await ring('t7', [{ product_id: 'tea', quantity: 1 }])).data.code === 'TABLE_HELD');
-  const allowed = await call('POST', `${base}/sessions`, { table_id: 't7', guest_count: 2, override_reason: 'Khách quen, ngồi 30 phút' }, S);
-  check('a manager (the owner account here) may seat them with a reason', allowed.status === 201);
+  const allowed = await call('POST', `${base}/sessions`, { table_id: 't7', guest_count: 2, accept_held: true }, S);
+  check('after "Agree" the walk-in is seated', allowed.status === 201);
   const entries = (await call('GET', `/merchant/shops/${a.shopId}/audit`, undefined, S)).data.entries as any[];
-  check('…recorded in the audit log with the reason', entries.some(e => e.action === 'session.open_on_held_table' && e.reason === 'Khách quen, ngồi 30 phút'));
+  check('…recorded in the audit log with the held booking and the minutes', entries.some(e => e.action === 'session.open_on_held_table' && e.after?.held_for === soon.id && typeof e.after?.minutes_until_booking === 'number'));
 
   const soon2 = await book('t2', '14:30', today, 2);
   const late = await book('t5', '20:00', day, 2);
@@ -191,21 +191,59 @@ await run(3990, async call => {
   check('check-in elsewhere cannot take a table held for another booking now',
     (await call('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(late.id), table_id: 't2' }, S)).data.code === 'TABLE_HELD');
 
-  console.log('\nMoving a party onto a held table needs a manager and a reason');
+  console.log('\nMoving a party onto a held table: asked first, any front-of-house role may agree (14/12/2026)');
   const mover = (await seat('t1', 2)).data.session;
   const moveTo2 = (body: any, headers?: Record<string, string>) => call('POST', `${base}/sessions/${mover.id}/move`, { to_table_id: 't2', ...body }, S, headers);
-  check('without a reason → 409 TABLE_HELD', (await moveTo2({})).data.code === 'TABLE_HELD');
+  check('without "Agree" → 409 TABLE_HELD', (await moveTo2({})).data.code === 'TABLE_HELD');
   const cashier = (await call('POST', `${base}/staff`, { name: 'Thu Ngân', role: 'cashier', pin: '1111' }, S)).data.staff;
   const cs = (await call('POST', `${base}/staff/${cashier.id}/login`, { pin: '1111' }, S)).data.session;
-  const asCashier = await moveTo2({ override_reason: 'Khách xin' }, { 'X-Staff-Session': cs });
-  check('a cashier cannot, even with a reason → 403', asCashier.status === 403 && asCashier.data.code === 'STAFF_FORBIDDEN', asCashier.data);
-  const manager = (await call('POST', `${base}/staff`, { name: 'Quản Lý', role: 'manager', pin: '3333' }, S)).data.staff;
-  const ms = (await call('POST', `${base}/staff/${manager.id}/login`, { pin: '3333' }, S)).data.session;
-  const asManager = await moveTo2({ override_reason: 'Khách đặt báo đến muộn' }, { 'X-Staff-Session': ms });
-  check('a manager can, with a reason', asManager.status === 200 && asManager.data.session.table_ids.join() === 't2', asManager.data);
+  const asCashier = await moveTo2({ accept_held: true }, { 'X-Staff-Session': cs });
+  check('a cashier who agrees can move them', asCashier.status === 200 && asCashier.data.session.table_ids.join() === 't2', asCashier.data);
   const moveLog = (await call('GET', `/merchant/shops/${a.shopId}/audit`, undefined, S)).data.entries as any[];
-  check('…logged with the reason, the manager and the held booking', moveLog.some(e =>
-    e.action === 'session.move_to_held_table' && e.reason === 'Khách đặt báo đến muộn' && e.staff_id === manager.id && e.after?.held_for === soon2.id));
+  check('…logged with the cashier and the held booking', moveLog.some(e =>
+    e.action === 'session.move_to_held_table' && e.staff_id === cashier.id && e.after?.held_for === soon2.id));
+
+  console.log('\nA table marked occupied by hand takes no new party (no session knows who sits there)');
+  const c = await newShop(call, 'Quán Biên');
+  await publishTestFloorPlan(call, c.shopId, c.token);
+  const tz = middayTimezone();
+  await call('PUT', `/merchant/shops/${c.shopId}`, { timezone: tz }, c.token);
+  const cb = `/merchant/shops/${c.shopId}`;
+  const cc = await newCustomer(call, 'Khách Biên');
+  const cday = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  const cbook = async (table_id: string, time: string, date: string, guests = 2) => {
+    const r = await call('POST', '/bookings', { shop_id: c.shopId, date, time, guests, table_id }, cc.token);
+    if (r.status !== 201) throw new Error('booking failed ' + JSON.stringify(r.data));
+    await call('PUT', `/merchant/bookings/${r.data.booking.id}/status`, { status: 'confirmed' }, c.token);
+    return r.data.booking;
+  };
+  const cIn = (id: string, table_id?: string) => call('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(id), ...(table_id ? { table_id } : {}) }, c.token);
+  const cseat = (table_id: string) => call('POST', `${cb}/sessions`, { table_id, guest_count: 2 }, c.token);
+  const cmove = (sid: string, to_table_id: string) => call('POST', `${cb}/sessions/${sid}/move`, { to_table_id }, c.token);
+
+  const own3 = await cbook('t3', '12:00', isoInDays(2));
+  await call('PUT', `${cb}/tables/t3/status`, { operational_status: 'occupied' }, c.token);
+  check('walk-in onto it → TABLE_OCCUPIED', (await cseat('t3')).data.code === 'TABLE_OCCUPIED');
+  const cp = (await cseat('t1')).data.session;
+  check('moving a party onto it → TABLE_OCCUPIED', (await cmove(cp.id, 't3')).data.code === 'TABLE_OCCUPIED');
+  check('checking in at it (own table) → TABLE_OCCUPIED', (await cIn(own3.id)).data.code === 'TABLE_OCCUPIED');
+  const own2 = await cbook('t2', '12:00', isoInDays(2));
+  check('checking in at it (as the other table) → TABLE_OCCUPIED', (await cIn(own2.id, 't3')).data.code === 'TABLE_OCCUPIED');
+  check('…none of those wrote anything', (await call('GET', '/me/bookings', undefined, cc.token)).data.bookings.every((b: any) => b.status === 'confirmed'));
+
+  console.log('\nHeld means "slots overlap": a booking within one slot of now blocks, one beyond does not');
+  const slot = (await call('GET', `/shops/${c.shopId}/availability?date=${cday}`)).data.slot_duration_min as number;
+  const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
+  const at = (plus: number) => { const m = hh * 60 + mm + plus; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+  await cbook('t4', at(90), cday);
+  await cbook('t6', at(slot + 10), cday);
+  await cbook('t7', at(slot + 10), cday);
+  await cseat('t5');
+  const party = await cbook('t5', '12:00', isoInDays(3), 3);
+  check(`check-in elsewhere: a booking at +90 min (slot ${slot}) → TABLE_HELD`, (await cIn(party.id, 't4')).data.code === 'TABLE_HELD');
+  check(`check-in elsewhere: a booking at +${slot + 10} min → allowed`, (await cIn(party.id, 't6')).status === 200);
+  check('move: a booking at +90 min → TABLE_HELD', (await cmove(cp.id, 't4')).data.code === 'TABLE_HELD');
+  check(`move: a booking at +${slot + 10} min → allowed`, (await cmove(cp.id, 't7')).status === 200);
 });
 
 /** A fixed-offset zone where it is about 13:00 now (same trick as sweeper-e2e). Etc/GMT signs are inverted. */

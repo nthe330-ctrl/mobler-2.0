@@ -1,4 +1,5 @@
 import { CoffeeShop, Review, MenuItem } from '@shared/types';
+import type { ComplaintReason, ComplaintRecord } from '@shared/complaints';
 import type { DiningTable } from '@shared/floorPlan';
 import { HttpClient } from '@shared/api/http';
 import { AvailabilityResponse, BookingDTO } from '@shared/booking';
@@ -229,6 +230,32 @@ class ApiService {
     return this.request<{ message: string; booking: BookingData }>(`/bookings/${bookingId}/cancel`, {
       method: 'PUT',
       body: JSON.stringify({ reason })
+    });
+  }
+
+  /** The guest's complaints to MOBLER support, with their conversations. */
+  public async getComplaints() {
+    return this.request<{ complaints: ComplaintRecord[] }>('/me/complaints');
+  }
+
+  public async openComplaint(bookingId: string, reason: ComplaintReason, note: string) {
+    return this.request<{ complaint: ComplaintRecord }>(`/bookings/${bookingId}/complaint`, { method: 'POST', body: JSON.stringify({ reason, note }) });
+  }
+
+  public async sendComplaintMessage(complaintId: string, text: string) {
+    return this.request<{ complaint: ComplaintRecord }>(`/me/complaints/${complaintId}/messages`, { method: 'POST', body: JSON.stringify({ text }) });
+  }
+
+  /** Agree or disagree with the shop's change of this booking's table. */
+  /** BKG-15: ask the shop to change a booking (table/party, pre-order). The time never changes. */
+  public async requestBookingChange(bookingId: string, body: { table_id: string; guests: number; order?: unknown; accept_voucher_drop?: boolean }) {
+    return this.request<{ booking: BookingData }>(`/bookings/${bookingId}/change-request`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  public async answerTableChange(bookingId: string, accept: boolean) {
+    return this.request<{ booking: BookingData }>(`/bookings/${bookingId}/table-change`, {
+      method: 'POST',
+      body: JSON.stringify({ accept })
     });
   }
 

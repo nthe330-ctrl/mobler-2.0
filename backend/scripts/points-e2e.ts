@@ -74,6 +74,14 @@ check('tài khoản mới có 0 điểm', (await pts()) === 0);
 const b1 = await visit(0);
 check(`1 lượt check-in = ${POINTS_PER_VISIT} điểm`, (await pts()) === POINTS_PER_VISIT, await pts());
 
+// Một bàn chỉ một lượt khách đang mở: booking sau trên cùng bàn không check-in được khi b1 chưa kết thúc.
+const sameTable = await api('POST', '/bookings', { shop_id: shop.id, date: day(1), time: '21:30', guests: 2, table_id: tableIds[0] }, cToken);
+const st = sameTable.data.booking?.id;
+await api('PUT', `/merchant/bookings/${st}/status`, { status: 'confirmed' }, sToken);
+const refusedIn = await api('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(st) }, sToken);
+check('lượt sau cùng bàn bị từ chối khi lượt trước chưa kết thúc', refusedIn.status === 409 && refusedIn.data.code === 'TABLE_IN_SESSION', refusedIn.data);
+check('…và không cộng điểm', (await pts()) === POINTS_PER_VISIT, await pts());
+
 await api('PUT', `/merchant/bookings/${b1}/status`, { status: 'completed' }, sToken);
 check('hoàn tất cùng lượt đó KHÔNG cộng thêm', (await pts()) === POINTS_PER_VISIT, await pts());
 

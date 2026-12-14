@@ -1,5 +1,5 @@
 import { HttpClient } from '@shared/api/http';
-import { AvailabilityResponse, BookingDTO, BookingStatus, TableOperationalStatus } from '@shared/booking';
+import { AvailabilityResponse, BookingDTO, BookingStatus, TableChangeReason, TableOperationalStatus } from '@shared/booking';
 import { CoffeeShop } from '@shared/types';
 
 /** Shop-app session is stored separately from the customer app's session. */
@@ -91,6 +91,16 @@ export const shopApi = {
     return http.post<{ booking: BookingDTO }>('/merchant/bookings/check-in', {
       code, ...(expectedId ? { expected_booking_id: expectedId } : {}), ...(tableId ? { table_id: tableId } : {})
     });
+  },
+
+  /** Move a booking that is not seated yet to another table; the guest is told and may answer. */
+  changeBookingTable(bookingId: string, tableId: string, reason: TableChangeReason, note?: string) {
+    return http.put<{ booking: BookingDTO }>(`/merchant/bookings/${bookingId}/table`, { table_id: tableId, reason, ...(note ? { note } : {}) });
+  },
+
+  /** Answer the guest's own edit of a booking (BKG-15). */
+  answerBookingChange(bookingId: string, accept: boolean) {
+    return http.put<{ booking: BookingDTO }>(`/merchant/bookings/${bookingId}/change-request`, { accept });
   },
 
   /** Confirm a no-show the sweeper recorded; only then does it count against the guest. */

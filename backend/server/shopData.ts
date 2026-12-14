@@ -1,4 +1,5 @@
 import { isSafeImageUrl } from '../../shared/floorPlan';
+import { nameWithAddons, pickAddons, sanitizeAddonGroups } from '../../shared/menuAddons';
 import crypto from 'crypto';
 import express, { Express, Request, Response } from 'express';
 import fs from 'fs';
@@ -73,6 +74,7 @@ export function sanitizeMenuItem(raw: any) {
     allowIceCustomization: !!raw?.allowIceCustomization,
     iceOptions: strList(raw?.iceOptions, 10, 40),
     defaultIce: str(raw?.defaultIce, 40) || undefined,
+    addonGroups: sanitizeAddonGroups(raw?.addonGroups),
     tags: strList(raw?.tags, 10, 30)
   };
 }
@@ -165,6 +167,7 @@ export function publicMenu(shopId: string) {
       defaultSize: m.defaultSize,
       sugarOptions: m.allowSugarCustomization ? m.sugarOptions : [],
       iceOptions: m.allowIceCustomization ? m.iceOptions : [],
+      addonGroups: m.addonGroups || [],
       tags: m.tags || []
     }));
 }
@@ -220,12 +223,21 @@ export function registerShopDataRoutes(app: Express) {
       }
       // A size's price is the item's full price at that size, not a surcharge.
       const size = product.allowSizeCustomization ? product.sizeOptions?.find((s: any) => s.sizeCode === it.size) : undefined;
+      const extras = pickAddons(product.addonGroups, it.addons);
+      if (!extras) return res.status(400).json({ error: 'Món thêm không hợp lệ', code: 'ADDONS_INVALID', detail: { item: product.name } });
+      const listPrice = (size ? size.price : product.price) + extras.extra;
+      // F07: a line priced by hand (manager and up, checked below), e.g. an open-price item.
+      const override = it?.price_override == null ? undefined : Number(it.price_override);
+      if (override !== undefined && !(Number.isFinite(override) && override >= 0 && override <= 100_000_000)) {
+        return res.status(400).json({ error: 'Giá không hợp lệ', code: 'PRICE_INVALID', detail: { item: product.name } });
+      }
       items.push({
         product_id: product.id,
-        name: size ? `${product.name} (${size.name})` : product.name,
-        price: size ? size.price : product.price,
+        name: nameWithAddons(size ? `${product.name} (${size.name})` : product.name, extras.addons),
+        price: override !== undefined ? Math.round(override) : listPrice,
+        ...(override !== undefined ? { list_price: listPrice } : {}),
         quantity,
-        selected_options: size ? { size: size.sizeCode } : undefined,
+        selected_options: size || extras.addons.length ? { ...(size ? { size: size.sizeCode } : {}), ...(extras.addons.length ? { addons: extras.addons } : {}) } : undefined,
         note: typeof it.note === 'string' ? it.note.slice(0, 200) : undefined
       });
     }
@@ -233,6 +245,8 @@ export function registerShopDataRoutes(app: Express) {
     const paid = req.body?.paid === true;
     const staff = staffAllowed(req, res, shop.id, paid ? 'order.pay' : 'order.create');
     if (staff === false) return;
+    const overridden = items.filter(i => i.list_price !== undefined);
+    if (overridden.length && staffAllowed(req, res, shop.id, 'order.price_override') === false) return;
     const table = typeof req.body?.table_id === 'string' ? db.getTable(shop.id, req.body.table_id) : undefined;
     if (table?.operational_status === 'locked') return res.status(409).json({ error: 'Bàn đang khoá', code: 'TABLE_LOCKED', detail: { table: table.code } });
     // An order on a table joins the party sitting there, or seats a walk-in.
@@ -261,6 +275,11 @@ export function registerShopDataRoutes(app: Express) {
       created_at: new Date().toISOString()
     };
     db.createOrder(order);
+    if (overridden.length) audit(req, shop.id, staff, {
+      action: 'order.price_override', entity: 'order', entity_id: order.id,
+      before: { lines: overridden.map(i => ({ name: i.name, price: i.list_price })) },
+      after: { lines: overridden.map(i => ({ name: i.name, price: i.price })) }
+    });
     if (paid) audit(req, shop.id, staff, { action: 'order.paid', entity: 'order', entity_id: order.id, after: { status: 'paid', total: order.total, method } });
     publish([topics.shop(shop.id)], 'order', { action: 'created', order });
     res.status(201).json({ order });

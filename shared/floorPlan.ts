@@ -9,7 +9,7 @@
  */
 
 export type Rotation = 0 | 90 | 180 | 270;
-export const ZONE_TAGS = ['indoor', 'outdoor', 'window', 'quiet', 'smoking', 'private_room'] as const;
+export const ZONE_TAGS = ['indoor', 'outdoor', 'window', 'quiet', 'smoking', 'private_room', 'wheelchair'] as const;
 export type ZoneTag = (typeof ZONE_TAGS)[number];
 /** Sockets and chargers within reach of the table. */
 export const POWER_OUTLETS = ['usb_c', 'usb_a', 'plug_2pin', 'plug_3pin'] as const;

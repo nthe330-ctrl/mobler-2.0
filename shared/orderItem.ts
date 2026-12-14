@@ -9,6 +9,8 @@ export interface BookingOrderItem {
   size?: string;
   ice?: string;
   sugar?: string;
+  /** Paid extras by name (F05); the price above already includes them. */
+  addons?: string[];
   note?: string;
   /** Legacy: a sentence pre-joined in the guest's language. Read-only, never written. */
   options?: string;
@@ -19,15 +21,16 @@ export interface BookingOrderItem {
  * sentence, which cannot be safely split (a guest note may contain "•"), so it is shown as is.
  */
 export function orderItemOptions(
-  item: Partial<BookingOrderItem>,
+  item: Omit<Partial<BookingOrderItem>, 'addons'> & { addons?: (string | { name: string })[] },
   language: string,
   t: (k: string, f: string) => string
 ): string {
-  if (!item.size && !item.ice && !item.sugar && !item.note) return item.options || '';
+  if (!item.size && !item.ice && !item.sugar && !item.note && !item.addons?.length) return item.options || '';
   const parts: string[] = [];
   if (item.size) parts.push(`${t('booking.size', 'Kích cỡ')} ${item.size}`);
   if (item.ice) parts.push(menuOptionLabel(item.ice, language));
   if (item.sugar) parts.push(menuOptionLabel(item.sugar, language));
+  for (const a of item.addons || []) parts.push(`+ ${typeof a === 'string' ? a : a.name}`);
   if (item.note) parts.push(`${t('booking.noteTag', 'Ghi chú')}: ${item.note}`);
   return parts.join(' • ');
 }
@@ -46,6 +49,7 @@ export function sanitizeOrderItem(raw: any): BookingOrderItem {
     ice: str(raw?.ice, 60),
     sugar: str(raw?.sugar, 60),
     note: str(raw?.note, 200),
+    addons: Array.isArray(raw?.addons) ? raw.addons.slice(0, 20).map((a: unknown) => str(a, 80)).filter((a: unknown): a is string => !!a) : undefined,
     options: str(raw?.options, 300)
   };
 }

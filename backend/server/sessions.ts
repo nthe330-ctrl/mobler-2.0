@@ -5,7 +5,7 @@ import { AuthRequest, authenticateToken, requireAccount, requireShopAccess } fro
 import { publish, topics } from './realtime';
 import { audit, staffAllowed } from './staff';
 import { clockForShop } from './clock';
-import { slotsOverlap } from '../../shared/booking';
+import { slotsOverlap, timeToMinutes } from '../../shared/booking';
 
 /**
  * Service sessions (POS F01–F04): one party at the table, from sitting down to leaving.
@@ -42,13 +42,26 @@ export const sessionOfBooking = (bookingId: string) =>
 const sessionOrders = (s: ServiceSession) => db.getOrdersByShopId(s.shop_id).filter(o => o.session_id === s.id);
 const orderTotal = (orders: OrderRecord[]) => orders.reduce((sum, o) => sum + (o.total || 0), 0);
 
-/** A booking still waiting for this table right now (its slot covers the shop's current time). */
+/** Minutes from the shop's now to this booking's time, across midnight: negative once it has passed. */
+export function minutesUntil(b: BookingRecord): number {
+  const clock = clockForShop(b.shop_id);
+  const abs = (date: string, time: string) => Date.parse(`${date}T00:00:00Z`) / 60_000 + timeToMinutes(time);
+  return abs(b.date, b.time) - abs(clock.today, clock.now);
+}
+
+/** Owner's decision 14/12/2026: staff are asked only when the booked guest is due within this many minutes. */
+export const HOLD_AHEAD_MIN = 90;
+
+/**
+ * A pending or confirmed booking on this table that holds it now: the guest is due within
+ * HOLD_AHEAD_MIN minutes, or is up to one slot late (until the no-show sweeper lets it go).
+ * Counted across midnight: tomorrow's 00:30 seen at 23:00 is 90 minutes away.
+ */
 function heldFor(shopId: string, tableId: string, except: string[] = []): BookingRecord | undefined {
-  const clock = clockForShop(shopId);
   const slot = hooks.slotMinutes(shopId);
   return db.getRawDb().bookings.find(b =>
     b.shop_id === shopId && b.table_id === tableId && !except.includes(b.id) && (b.status === 'pending' || b.status === 'confirmed') &&
-    b.date === clock.today && slotsOverlap(b.time, clock.now, slot));
+    minutesUntil(b) <= HOLD_AHEAD_MIN && minutesUntil(b) > -slot);
 }
 
 function setTables(shopId: string, tableIds: string[], status: 'occupied' | 'available') {
@@ -72,6 +85,8 @@ function tableRefusal(shopId: string, tableId: unknown): Refusal | null {
   if (!table || table.status !== 'active') return { status: 404, error: 'Không tìm thấy bàn', code: 'TABLE_NOT_FOUND' };
   if (table.operational_status === 'locked') return { status: 409, error: 'Bàn đang khoá', code: 'TABLE_LOCKED', detail: { table: table.code } };
   if (sessionAtTable(shopId, table.id)) return { status: 409, error: 'Bàn đang có khách', code: 'TABLE_IN_SESSION', detail: { table: table.code } };
+  // Marked occupied by hand (or by a check-in from before sessions): someone sits there that no session knows about.
+  if (table.operational_status === 'occupied') return { status: 409, error: 'Bàn đang được đánh dấu có khách', code: 'TABLE_OCCUPIED', detail: { table: table.code } };
   return null;
 }
 
@@ -82,7 +97,8 @@ function tableRefusal(shopId: string, tableId: unknown): Refusal | null {
  */
 export function checkInRefusal(b: BookingRecord, altTableId?: unknown): Refusal | null {
   if (sessionOfBooking(b.id)) return { status: 409, error: 'Đơn đặt bàn đã có lượt khách', code: 'TABLE_IN_SESSION' };
-  if (altTableId === undefined) return b.table_id ? tableRefusal(b.shop_id, b.table_id) : null;
+  // A booking from before tables were assigned: staff must pick one, never a party with no table.
+  if (altTableId === undefined) return b.table_id ? tableRefusal(b.shop_id, b.table_id) : { status: 409, error: 'Lượt đặt chưa có bàn, hãy chọn bàn', code: 'TABLE_REQUIRED' };
   const no = tableRefusal(b.shop_id, altTableId);
   if (no) return no;
   const held = heldFor(b.shop_id, altTableId as string, [b.id]);
@@ -93,7 +109,27 @@ export function checkInRefusal(b: BookingRecord, altTableId?: unknown): Refusal 
   return null;
 }
 
-/** Opens a session on a table the caller has checked; a booking without a table opens one with none. */
+/**
+ * Staff moving a booking that is not seated yet to another table. The new table must be live,
+ * not locked, seat the party and have no other booking overlapping this one's slot; when the
+ * slot is now, it must also be empty right now.
+ */
+export function tableChangeRefusal(b: BookingRecord, tableId: unknown, slot: number): Refusal | null {
+  if (b.status !== 'pending' && b.status !== 'confirmed') {
+    return { status: 409, error: 'Chỉ đổi bàn khi khách chưa nhận bàn', code: 'BOOKING_BAD_TRANSITION', detail: { from: b.status } };
+  }
+  const table = typeof tableId === 'string' ? db.getTable(b.shop_id, tableId) : undefined;
+  if (!table || table.status !== 'active') return { status: 404, error: 'Không tìm thấy bàn', code: 'TABLE_NOT_FOUND' };
+  if (table.id === b.table_id) return { status: 400, error: 'Lượt đặt đã ở bàn này', code: 'SESSION_TABLE_INVALID' };
+  if (table.operational_status === 'locked') return { status: 409, error: 'Bàn đang khoá', code: 'TABLE_LOCKED', detail: { table: table.code } };
+  if (table.seats_max < b.guests) return { status: 400, error: 'Bàn không đủ chỗ', code: 'TABLE_PARTY_SIZE' };
+  const clash = db.findConflict(b.shop_id, table.id, b.date, b.time, slot, b.id);
+  if (clash) return { status: 409, error: 'Bàn đang giữ cho khách đặt', code: 'TABLE_HELD', detail: { time: clash.time } };
+  const clock = clockForShop(b.shop_id);
+  return b.date === clock.today && slotsOverlap(b.time, clock.now, slot) ? tableRefusal(b.shop_id, table.id) : null;
+}
+
+/** Opens a session on a table the caller has checked. */
 export function openSession(shopId: string, tableId: string | undefined, opts: { by: string; guest_count?: number; booking?: BookingRecord }): ServiceSession {
   const at = now();
   const s: ServiceSession = {
@@ -139,7 +175,7 @@ export function endVisit(req: AuthRequest, staff: StaffRecord | null, s: Service
 /**
  * The till rings up an order on a table: join the party sitting there, or seat a walk-in.
  * A table held for a booking right now is refused: seat the walk-in from the table board,
- * where a manager can allow it.
+ * where staff are asked to agree first.
  */
 export function sessionForTable(shopId: string, tableId: string, by: string): ServiceSession | Refusal {
   const sitting = sessionAtTable(shopId, tableId);
@@ -150,23 +186,20 @@ export function sessionForTable(shopId: string, tableId: string, by: string): Se
 }
 
 /**
- * Rule 17: a table held for a booking right now takes another party only with a manager's
- * say-so and a reason. Returns the hold (or null when there is none), or false once refused.
+ * A table held for a booking right now: staff are told how many minutes until the booked guest
+ * is due and may agree to seat another party anyway (any role, no reason; owner's decision
+ * 14/12/2026, replacing the manager + reason rule). Returns the hold (or null when there is
+ * none), or false once the question was sent back.
  */
-function holdGate(req: AuthRequest, res: Response, staff: StaffRecord | null, tableId: string, except: string[] = []) {
+function holdGate(req: AuthRequest, res: Response, tableId: string, except: string[] = []) {
   const held = heldFor(req.params.id, tableId, except);
-  if (!held) return { held: null, reason: '' };
-  const reason = typeof req.body?.override_reason === 'string' ? req.body.override_reason.trim().slice(0, 300) : '';
-  if (!reason) {
-    res.status(409).json({ error: 'Bàn đang giữ cho khách đặt', code: 'TABLE_HELD', detail: { time: held.time } });
+  if (!held) return { held: null, minutes: 0 };
+  const minutes = minutesUntil(held);
+  if (req.body?.accept_held !== true) {
+    res.status(409).json({ error: 'Bàn đang giữ cho khách đặt', code: 'TABLE_HELD', detail: { time: held.time, minutes } });
     return false;
   }
-  // shortcut: the manager's PIN is the till session they signed in with (or the owner account); a PIN prompt over another person's session comes with B1.4 device pairing.
-  if (staff && staff.role !== 'manager') {
-    res.status(403).json({ error: 'Chỉ quản lý mới cho xếp vào bàn đang giữ', code: 'STAFF_FORBIDDEN', detail: { action: 'session.override_hold' } });
-    return false;
-  }
-  return { held, reason };
+  return { held, minutes };
 }
 
 export function registerSessionRoutes(app: Express, h: typeof hooks) {
@@ -182,6 +215,15 @@ export function registerSessionRoutes(app: Express, h: typeof hooks) {
       return null;
     }
     return db.getTable(req.params.id, tableId as string)!;
+  };
+  /**
+   * A table marked "reserved" by hand: staff are shown "held for a guest who booked ahead" and
+   * may accept (any role, owner's decision 14/12/2026) to seat whoever is in front of them.
+   */
+  const reservedRefused = (req: AuthRequest, res: Response, table: { code: string; operational_status?: string }) => {
+    if (table.operational_status !== 'reserved' || req.body?.accept_reserved === true) return false;
+    res.status(409).json({ error: 'Bàn đã giữ chỗ cho khách đặt sẵn', code: 'TABLE_RESERVED', detail: { table: table.code } });
+    return true;
   };
   const openSessionOf = (req: AuthRequest, res: Response, sid: string) => {
     const s = sessions().find(x => x.id === sid && x.shop_id === req.params.id && x.status === 'open');
@@ -215,14 +257,15 @@ export function registerSessionRoutes(app: Express, h: typeof hooks) {
       return res.status(400).json({ error: 'Số khách không hợp lệ', code: 'SESSION_GUESTS_INVALID' });
     }
     const table = freeTable(req, res, req.body?.table_id);
-    if (!table) return;
-    const gate = holdGate(req, res, staff, table.id);
+    if (!table || reservedRefused(req, res, table)) return;
+    const reserved = table.operational_status === 'reserved';
+    const gate = holdGate(req, res, table.id);
     if (!gate) return;
-    const { held, reason } = gate;
+    const { held, minutes } = gate;
     const s = openSession(req.params.id, table.id, { by: by(req), guest_count: guests });
     audit(req, req.params.id, staff, {
       action: held ? 'session.open_on_held_table' : 'session.open', entity: 'session', entity_id: s.id,
-      ...(held ? { reason } : {}), after: { table: table.code, guests, ...(held ? { held_for: held.id } : {}) }
+      after: { table: table.code, guests, ...(held ? { held_for: held.id, minutes_until_booking: minutes } : {}), ...(reserved ? { reserved_accepted: true } : {}) }
     });
     res.status(201).json({ session: view(s) });
   });
@@ -238,8 +281,9 @@ export function registerSessionRoutes(app: Express, h: typeof hooks) {
       return res.status(400).json({ error: 'Chọn bàn cần chuyển đi', code: 'SESSION_TABLE_INVALID' });
     }
     const to = freeTable(req, res, req.body?.to_table_id);
-    if (!to) return;
-    const gate = holdGate(req, res, staff, to.id, s.booking_ids);
+    if (!to || reservedRefused(req, res, to)) return;
+    const reserved = to.operational_status === 'reserved';
+    const gate = holdGate(req, res, to.id, s.booking_ids);
     if (!gate) return;
     const at = now();
     s.table_ids = s.table_ids.map(t => (t === from ? to.id : t));
@@ -251,7 +295,7 @@ export function registerSessionRoutes(app: Express, h: typeof hooks) {
     setTables(s.shop_id, [to.id], 'occupied');
     audit(req, s.shop_id, staff, {
       action: gate.held ? 'session.move_to_held_table' : 'session.move', entity: 'session', entity_id: s.id,
-      ...(gate.held ? { reason: gate.reason } : {}), before: { table_id: from }, after: { table_id: to.id, ...(gate.held ? { held_for: gate.held.id } : {}) }
+      before: { table_id: from }, after: { table_id: to.id, ...(gate.held ? { held_for: gate.held.id, minutes_until_booking: gate.minutes } : {}), ...(reserved ? { reserved_accepted: true } : {}) }
     });
     announce(s, 'updated');
     for (const id of s.booking_ids) publish([topics.shop(s.shop_id), topics.user(db.getBookingById(id)!.user_id)], 'booking', { action: 'updated', booking: db.getBookingById(id) });

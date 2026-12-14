@@ -43,7 +43,19 @@ function ringOnce() {
  * explicitly choose Xác nhận or Từ chối before this can go away (see LiveBookingsView,
  * which renders this whenever pendingSorted.length > 0).
  */
-export default function IncomingOrderModal({ booking: b, queueCount, busy, onAccept, onReject }: Props) {
+export default function IncomingOrderModal({ booking, queueCount, busy, onAccept, onReject }: Props) {
+  // The guest's own edit (BKG-15): show the booking as it would become, and what it was.
+  const change = booking.change_request?.status === 'pending' ? booking.change_request : null;
+  const b: BookingDTO = change
+    ? {
+        ...booking,
+        guests: change.guests,
+        table_name: change.table_name, // rendered below through localizeTableName
+        table_id: change.table_id,
+        order: change.order,
+        grand_total: change.grand_total
+      }
+    : booking;
   const { money } = useMoney();
   const { t, tf, fmtDate, language } = useShopI18n();
   // Ring repeatedly until the shop acts on this request.
@@ -84,7 +96,7 @@ export default function IncomingOrderModal({ booking: b, queueCount, busy, onAcc
               }}
             />
           </div>
-          <p className="text-xs font-bold uppercase tracking-widest opacity-90">{t('shop.incoming.kicker')}</p>
+          <p className="text-xs font-bold uppercase tracking-widest opacity-90">{t(change ? 'shop.incoming.changeKicker' : 'shop.incoming.kicker')}</p>
           <p className="text-lg font-black mt-0.5">{t('shop.incoming.mustDecide')}</p>
         </div>
 
@@ -104,6 +116,13 @@ export default function IncomingOrderModal({ booking: b, queueCount, busy, onAcc
             <div className="flex items-center gap-1.5 text-gray-700"><Users size={14} className="text-amber-600" /> {tf('shop.live.guestsCount', { count: b.guests })}</div>
             <div className="flex items-center gap-1.5 text-gray-700"><Armchair size={14} className="text-amber-600" /> {b.table_name ? localizeTableName(b.table_name, t) : b.table_id || '—'}</div>
           </div>
+
+          {change && (
+            <div className="text-xs rounded-lg px-2.5 py-2 bg-amber-50 border border-amber-200 text-amber-900 space-y-0.5">
+              <p className="font-bold">{tf('shop.incoming.changeBefore', { table: localizeTableName(booking.table_name, t), guests: booking.guests, total: money(booking.grand_total ?? booking.order?.total ?? 0) })}</p>
+              {change.voucher_dropped && booking.voucher_applied && <p>{tf('shop.incoming.voucherDropped', { code: booking.voucher_applied.code })}</p>}
+            </div>
+          )}
 
           {b.note && (
             <p className="text-xs text-gray-700 bg-gray-50 rounded-lg px-2.5 py-1.5 flex gap-1.5">

@@ -65,7 +65,8 @@ check('no recovery before 30 days', C.recover(at(50), t0 + 29 * DAY).state.score
 check('periods at 100 bank nothing', C.recover(at(100), t0 + 90 * DAY).state.score === 100 && C.recover(at(100), t0 + 90 * DAY).state.period_start === new Date(t0 + 90 * DAY).toISOString());
 check('recovery runs during lock; score kept after lock', C.recover({ ...s, period_start: new Date(t0).toISOString() }, t0 + 31 * DAY).state.score === 20);
 const off = { enforce: false, lockScope: 'all' as const }, on = { enforce: true, lockScope: 'all' as const };
-check('flag off: never blocks', C.creditBlock(s, 'free', t0, off) === null && C.creditBlock(at(10), 'free', t0, off) === null);
+check('flag off: a low score never blocks', C.creditBlock(at(10), 'free', t0, off) === null && C.creditBlock(at(0), 'free', t0, off) === null);
+check('flag off: a lock still blocks (decided 14/12/2026)', C.creditBlock(s, 'free', t0, off) === 'CREDIT_LOCKED');
 check('flag on: > 50 free ok, ≤ 50 free blocked, prepaid ok', C.creditBlock(at(51), 'free', t0, on) === null && C.creditBlock(at(50), 'free', t0, on) === 'CREDIT_FREE_BLOCKED' && C.creditBlock(at(50), 'prepaid', t0, on) === null);
 check('flag on: lock blocks all by default', C.creditBlock(s, 'prepaid', t0, on) === 'CREDIT_LOCKED');
 check('lock scope "free" lets prepaid through', C.creditBlock(s, 'prepaid', t0, { enforce: true, lockScope: 'free' }) === null);
@@ -129,6 +130,19 @@ try {
   const b4 = await book(a.T); moveTo(b4, 1); await checkIn(b4);
   check('on time: +1', score(a.id) === 74, score(a.id));
 
+  // One open party per table: the next booking on that table cannot check in until the visit ends.
+  const q = await newGuest();
+  const q1 = await book(q.T), q2 = await book(q.T);
+  const rawIn = (id: string) => call('POST', '/merchant/bookings/check-in', { code: `MOBLER-BOOKING:${id}` }, S);
+  await rawIn(q1);
+  const scoreBefore = score(q.id);
+  const refusedIn = await rawIn(q2);
+  check('same table, visit not ended: next check-in refused (409 TABLE_IN_SESSION)',
+    db.getBookingById(q1)?.table_id === db.getBookingById(q2)?.table_id && refusedIn.status === 409 && refusedIn.data.code === 'TABLE_IN_SESSION', refusedIn.data);
+  check('…the refused booking stays confirmed and credit does not move', db.getBookingById(q2)?.status === 'confirmed' && score(q.id) === scoreBefore);
+  await call('PUT', `/merchant/bookings/${q1}/status`, { status: 'completed' }, S);
+  check('…after End visit it checks in', (await rawIn(q2)).status === 200);
+
   // cancellations
   const c = await newGuest();
   const c1 = await book(c.T);
@@ -175,7 +189,8 @@ try {
   await markNoShow(await book(t.T)); await markNoShow(await book(t.T));
   const locked = (db.findUserById(t.id) as any).credit;
   check('4 no-shows: 0 and locked ~30 days', locked.score === 0 && Math.abs(Date.parse(locked.locked_until) - (Date.now() + 30 * DAY)) < 60_000, locked);
-  check('flag off: locked guest still books', (await call('POST', '/bookings', { shop_id: shopId, date: isoInDays(day++), time: '10:00', guests: 2 }, t.T)).status === 201);
+  const lockedOff = await call('POST', '/bookings', { shop_id: shopId, date: isoInDays(day++), time: '10:00', guests: 2 }, t.T);
+  check('flag off: locked guest refused anyway (decided 14/12/2026)', lockedOff.status === 403 && lockedOff.data.code === 'CREDIT_LOCKED', lockedOff.data);
   process.env.CREDIT_SCORE_ENFORCE = 'true';
   check('flag on: locked guest refused', (await call('POST', '/bookings', { shop_id: shopId, date: isoInDays(day++), time: '10:00', guests: 2 }, t.T)).data.code === 'CREDIT_LOCKED');
   check('flag on: healthy guest unaffected', (await call('POST', '/bookings', { shop_id: shopId, date: isoInDays(day++), time: '10:00', guests: 2 }, g.T)).status === 201);

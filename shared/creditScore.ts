@@ -115,9 +115,11 @@ export function creditBlock(
   nowMs: number,
   opts: { enforce: boolean; lockScope: CreditLockScope }
 ): CreditBlock | null {
-  if (!opts.enforce) return null;
+  // Owner's decision 14/12/2026: the 30-day lock (score hit 0) holds now; the ≤ 50 "free
+  // booking" rule waits behind CREDIT_SCORE_ENFORCE until there is a way to pay a deposit.
   const locked = !!state.locked_until && Date.parse(state.locked_until) > nowMs;
   if (locked && (opts.lockScope === 'all' || tier === 'free')) return 'CREDIT_LOCKED';
+  if (!opts.enforce) return null;
   if (tier === 'free' && state.score <= CREDIT.FREE_THRESHOLD) return 'CREDIT_FREE_BLOCKED';
   return null;
 }

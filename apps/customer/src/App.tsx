@@ -21,6 +21,7 @@ import CustomerAuthScreen from './views/CustomerAuthScreen';
 import CelebrationModal, { CelebrationPayload } from './components/CelebrationModal';
 import { useAuth } from './context/AuthContext';
 import { subscribeRealtime } from '@shared/api/realtimeHub';
+import type { BookingDTO } from '@shared/booking';
 import { http } from './services/api';
 import { RANK_TIERS } from '@shared/ranks';
 import LoadingScreen from './components/LoadingScreen';
@@ -69,7 +70,7 @@ export interface AppliedVoucherInfo {
 export type ViewState = 
   | { name: 'home' }
   | { name: 'store'; id: string; appliedVoucher?: AppliedVoucherInfo }
-  | { name: 'booking'; id: string; initialVoucher?: AppliedVoucherInfo }
+  | { name: 'booking'; id: string; initialVoucher?: AppliedVoucherInfo; editBooking?: BookingDTO }
   | { name: 'profile' }
   | { name: 'promotions' }
   | { name: 'bookings'; highlightBookingId?: string };
@@ -387,6 +388,7 @@ export default function App() {
             id={currentView.id} 
             shops={shops}
             initialVoucher={currentView.initialVoucher} 
+            editBooking={currentView.editBooking}
             onNavigate={(view) => setCurrentView(view)} 
           />
         );

@@ -93,7 +93,8 @@ export function creditOnArrival(booking: BookingRecord) {
 /** The CUSTOMER cancelled. Shop cancellations never reach here: a shop's choice costs the guest nothing. */
 export function creditOnCustomerCancel(booking: BookingRecord) {
   const before = -minutesFromStart(booking);
-  const delta = cancelDelta(before);
+  // The shop moved their table and they said no: leaving is the shop's doing, not theirs.
+  const delta = booking.table_change?.response === 'declined' ? 0 : cancelDelta(before);
   record(booking, delta === 0 ? 'cancel_early' : 'cancel_late', delta);
 }
 
@@ -123,7 +124,7 @@ export function creditOnNoShowRevert(booking: BookingRecord) {
   }, booking.shop_id);
 }
 
-/** Null = may book. Behind CREDIT_SCORE_ENFORCE: with the flag off nobody is ever blocked. */
+/** Null = may book. A locked guest is always refused; the score threshold only with CREDIT_SCORE_ENFORCE. */
 export function creditBlockFor(userId: string, tier: PaymentTier) {
   const credit = creditOf(userId);
   return credit ? creditBlock(credit, tier, Date.now(), { enforce: creditEnforced(), lockScope: lockScope() }) : null;

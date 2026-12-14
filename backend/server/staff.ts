@@ -27,6 +27,8 @@ const PERMISSIONS: Record<string, StaffRole[]> = {
   'order.progress': ['manager', 'cashier', 'server', 'kitchen'],
   'order.pay': ['manager', 'cashier'],
   'order.cancel': ['manager'],
+  /** F07: price a line by hand (owner's decision 14/12/2026: manager and up). */
+  'order.price_override': ['manager'],
   'floorplan.edit': ['manager'],
   /** Seat a party, move or merge its tables, split or merge its orders. */
   'session.manage': ['manager', 'cashier', 'server']

@@ -1,16 +1,20 @@
 import { useEffect, useState, FormEvent, ReactNode } from 'react';
-import { AlertCircle, ScrollText, Store, Users, ClipboardCheck, Gauge, History, Inbox, Loader2, LogOut, Menu, Scale, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, ScrollText, Store, Users, ClipboardCheck, Gauge, MessageSquareWarning, History, Inbox, Loader2, LogOut, Menu, Scale, ShieldCheck, X } from 'lucide-react';
 import { adminApi, http } from './api';
 import OverviewView from './views/OverviewView';
 import PlacesView from './views/PlacesView';
 import RequestsView from './views/RequestsView';
 import SourcesView from './views/SourcesView';
 import AuditView from './views/AuditView';
+import ComplaintsView from './views/ComplaintsView';
 import { AdminLogView, ShopsView, UsersView } from './views/AccountsView';
 
-type View = 'users' | 'shops' | 'adminlog' | 'overview' | 'places' | 'requests' | 'sources' | 'audit';
+type View = 'complaints' | 'users' | 'shops' | 'adminlog' | 'overview' | 'places' | 'requests' | 'sources' | 'audit';
 
 const NAV: { id: View; label: string; icon: ReactNode }[] = [
+  // i18n-exempt-start: the admin tool is Vietnamese-only (MOBLER support staff).
+  { id: 'complaints', label: 'Khiếu nại', icon: <MessageSquareWarning size={18} /> },
+  // i18n-exempt-end
   { id: 'users', label: 'Người dùng', icon: <Users size={18} /> },
   { id: 'shops', label: 'Quán', icon: <Store size={18} /> },
   { id: 'adminlog', label: 'Nhật ký quản trị', icon: <ScrollText size={18} /> },
@@ -28,6 +32,8 @@ export default function App() {
   const [userToOpen, setUserToOpen] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pending, setPending] = useState<number>(0);
+  const [complaints, setComplaints] = useState<number>(0);
+  const loadComplaints = () => http.get<{ open: number }>('/admin/complaints').then(r => setComplaints(r.open)).catch(() => {});
 
   useEffect(() => {
     http.setUnauthorizedHandler(() => setUser(null));
@@ -46,7 +52,8 @@ export default function App() {
     if (!user) return;
     const load = () => adminApi.overview().then(o => setPending(o.places?.pending_review || 0)).catch(() => {});
     load();
-    const id = window.setInterval(load, 15000);
+    loadComplaints();
+    const id = window.setInterval(() => { load(); loadComplaints(); }, 15000);
     return () => window.clearInterval(id);
   }, [user, view]);
 
@@ -81,6 +88,7 @@ export default function App() {
             >
               {n.icon}
               <span className="flex-1 text-left">{n.label}</span>
+              {n.id === 'complaints' && complaints > 0 && <span className="min-w-5 h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center">{complaints}</span>}
               {n.id === 'places' && pending > 0 && <span className="min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-black flex items-center justify-center">{pending}</span>}
             </button>
           ))}
@@ -100,6 +108,7 @@ export default function App() {
           <p className="font-bold">{NAV.find(n => n.id === view)?.label}</p>
         </header>
         <div className="p-4 lg:p-8 max-w-7xl mx-auto">
+          {view === 'complaints' && <ComplaintsView onOpenUser={id => { setUserToOpen(id); setView('users'); }} onChanged={loadComplaints} />}
           {view === 'users' && <UsersView key={userToOpen || 'list'} openId={userToOpen} onOpen={setUserToOpen} />}
           {view === 'shops' && <ShopsView onOpenUser={id => { setUserToOpen(id); setView('users'); }} />}
           {view === 'adminlog' && <AdminLogView />}

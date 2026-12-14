@@ -6,7 +6,7 @@ import {
 import { CoffeeShop } from '@shared/types';
 import {
   AvailabilityResponse, BookingDTO, BookingStatus,
-  canNudge, isActiveBooking, slotsOverlap, timeToMinutes, toIsoDate
+  canNudge, isActiveBooking, slotsOverlap, timeToMinutes, toIsoDate, TABLE_CHANGE_REASONS, TableChangeReason
 } from '@shared/booking';
 import { RealtimeStatus } from '@shared/api/realtime';
 import { subscribeRealtime } from '@shared/api/realtimeHub';
@@ -84,6 +84,9 @@ interface Props {
   /** Walk-ins are rung up at the till, on the table they sit at. */
   onOpenTill?: (tableId: string) => void;
 }
+
+/** A new booking, or a booking the guest asked to change: both wait on the shop's answer. */
+const needsAnswer = (b: BookingDTO) => b.status === 'pending' || b.change_request?.status === 'pending';
 
 export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTill }: Props) {
   const { money } = useMoney();
@@ -255,7 +258,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
   const loadPendingAll = useCallback(async () => {
     try {
       const res = await shopApi.getBookings(shop.id);
-      const pending = res.bookings.filter(b => b.status === 'pending');
+      const pending = res.bookings.filter(needsAnswer);
       setPendingAll(pending);
       announceFromList(pending);
     } catch {
@@ -333,7 +336,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
           }
           setPendingAll(prev => {
             const rest = prev.filter(x => x.id !== b.id);
-            return b.status === 'pending' ? [...rest, b] : rest;
+            return needsAnswer(b) ? [...rest, b] : rest;
           });
           if (data.action === 'created') {
             // Same announcement the poll makes, so whichever route gets here first wins and
@@ -435,7 +438,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
     try {
       const res = await shopApi.setBookingStatus(b.id, status, note);
       setBookings(prev => prev.map(x => (x.id === b.id ? res.booking : x)));
-      setPendingAll(prev => prev.filter(x => x.id !== b.id || res.booking.status === 'pending'));
+      setPendingAll(prev => prev.filter(x => x.id !== b.id).concat(needsAnswer(res.booking) ? [res.booking] : []));
       if (status === 'rejected') showToast(t('shop.live.rejectedToast'), 'info');
     } catch (err: any) {
       showToast(apiError(err) || t('shop.live.updateFailed'), 'error');
@@ -452,6 +455,19 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
   const [scanBusy, setScanBusy] = useState(false);
   /** The guest's own table still has a party: offer to seat them at another free table. */
   const [elsewhere, setElsewhere] = useState<{ booking: BookingDTO; tableId: string } | null>(null);
+  const [changing, setChanging] = useState<{ id: string; tableId: string; reason: TableChangeReason | ''; note: string; error?: string | null } | null>(null);
+  const saveTableChange = async () => {
+    if (!changing?.tableId || !changing.reason) return;
+    try {
+      const res = await shopApi.changeBookingTable(changing.id, changing.tableId, changing.reason, changing.note.trim());
+      setBookings(prev => prev.map(x => (x.id === res.booking.id ? res.booking : x)));
+      setPendingAll(prev => prev.map(x => (x.id === res.booking.id ? res.booking : x)));
+      setChanging(null);
+      showToast(tf('shop.live.tableChanged', { table: localizeTableName(res.booking.table_name, t) }), 'new');
+    } catch (err: any) {
+      setChanging(c => c && { ...c, error: apiError(err) });
+    }
+  };
 
   const checkIn = async (found: BookingDTO, tableId?: string) => {
     const res = await shopApi.checkIn(found.id, scanner?.expectedId, tableId);
@@ -516,7 +532,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
       try {
         await checkIn(guest);
       } catch (err: any) {
-        if (err?.code === 'TABLE_IN_SESSION' || err?.code === 'TABLE_LOCKED') setElsewhere({ booking: guest, tableId: '' });
+        if (err?.code === 'TABLE_IN_SESSION' || err?.code === 'TABLE_LOCKED' || err?.code === 'TABLE_REQUIRED') setElsewhere({ booking: guest, tableId: '' });
         throw err;
       }
     } catch (err: any) {
@@ -558,6 +574,22 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
     });
     return c;
   }, [bookings]);
+
+  /** The guest's edit of a booking rings the same gate as a new booking. */
+  const answerChange = async (b: BookingDTO, accept: boolean) => {
+    setBusyId(b.id);
+    try {
+      const res = await shopApi.answerBookingChange(b.id, accept);
+      setBookings(prev => prev.map(x => (x.id === b.id ? res.booking : x)));
+      setPendingAll(prev => prev.filter(x => x.id !== b.id).concat(needsAnswer(res.booking) ? [res.booking] : []));
+    } catch (err: any) {
+      showToast(apiError(err) || t('shop.live.updateFailed'), 'error');
+      load();
+      loadPendingAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const pendingSorted = [...pendingAll].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
@@ -626,8 +658,44 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
                       </details>
                     ) : null}
                     {b.shop_note && <p className="mt-2 text-[11px] text-gray-500">{tf('shop.live.shopNote', { note: b.shop_note })}</p>}
+                    {b.table_change && (
+                      <p className={`mt-2 text-[11px] font-bold ${b.table_change.response === 'declined' ? 'text-rose-700' : b.table_change.response === 'accepted' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {b.table_change.from_name} → {b.table_change.to_name} · {t(`shop.live.reason_${b.table_change.reason}`)} · {t(b.table_change.response === 'declined' ? 'shop.live.changeDeclined' : b.table_change.response === 'accepted' ? 'shop.live.changeAccepted' : 'shop.live.changePending')}
+                      </p>
+                    )}
+                    {changing?.id === b.id && (
+                      <div className="mt-2 p-2.5 rounded-xl border border-gray-200 bg-gray-50 space-y-2 text-xs">
+                        <p className="font-bold">{tf('shop.live.changeTableTitle', { guest: b.user_name })}</p>
+                        <div className="flex flex-wrap gap-2">
+                          <select value={changing.tableId} onChange={e => setChanging({ ...changing, tableId: e.target.value })}
+                            aria-label={t('shop.live.newTable')} className="flex-1 min-w-[8rem] rounded-lg border border-gray-200 px-2 min-h-[40px]">
+                            <option value="">{t('shop.live.newTable')}</option>
+                            {(tables?.tables || [])
+                              .filter(tb => tb.id !== b.table_id && tb.operational_status !== 'locked' && tb.seats_max >= b.guests)
+                              .map(tb => <option key={tb.id} value={tb.id}>{tb.code} · {tf('shop.board.partyGuests', { n: tb.seats_max })}</option>)}
+                          </select>
+                          <select value={changing.reason} onChange={e => setChanging({ ...changing, reason: e.target.value as TableChangeReason })}
+                            aria-label={t('shop.live.changeReason')} className="flex-1 min-w-[8rem] rounded-lg border border-gray-200 px-2 min-h-[40px]">
+                            <option value="">{t('shop.live.changeReason')}</option>
+                            {TABLE_CHANGE_REASONS.map(r => <option key={r} value={r}>{t(`shop.live.reason_${r}`)}</option>)}
+                          </select>
+                        </div>
+                        <input value={changing.note} onChange={e => setChanging({ ...changing, note: e.target.value })} maxLength={200}
+                          placeholder={t('shop.live.changeNote')} aria-label={t('shop.live.changeNote')} className="w-full rounded-lg border border-gray-200 px-2 min-h-[40px]" />
+                        {changing.error && <p role="alert" className="text-rose-700">{changing.error}</p>}
+                        <div className="flex gap-2">
+                          <button onClick={saveTableChange} disabled={!changing.tableId || !changing.reason}
+                            className="rounded-lg bg-gray-900 text-white px-3 min-h-[40px] font-bold disabled:opacity-40">{t('shop.live.changeSave')}</button>
+                          <button onClick={() => setChanging(null)} className="rounded-lg border border-gray-300 px-3 min-h-[40px] font-bold">{t('shop.live.close')}</button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="flex sm:flex-col gap-2 sm:w-36 shrink-0">
+                    {(b.status === 'pending' || b.status === 'confirmed') && changing?.id !== b.id && (
+                      <button disabled={busy} onClick={() => setChanging({ id: b.id, tableId: '', reason: '', note: '' })}
+                        className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold disabled:opacity-50">{t('shop.live.changeTable')}</button>
+                    )}
                     {b.status === 'pending' && (
                       // The call-style IncomingOrderModal below is the ONLY way to accept/reject —
                       // this just reflects that a decision is pending, it isn't a second path.
@@ -849,8 +917,8 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
           booking={pendingSorted[0]}
           queueCount={pendingSorted.length}
           busy={busyId === pendingSorted[0].id}
-          onAccept={() => changeStatus(pendingSorted[0], 'confirmed')}
-          onReject={() => changeStatus(pendingSorted[0], 'rejected')}
+          onAccept={() => pendingSorted[0].change_request?.status === 'pending' ? answerChange(pendingSorted[0], true) : changeStatus(pendingSorted[0], 'confirmed')}
+          onReject={() => pendingSorted[0].change_request?.status === 'pending' ? answerChange(pendingSorted[0], false) : changeStatus(pendingSorted[0], 'rejected')}
         />
       )}
 

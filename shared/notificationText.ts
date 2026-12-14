@@ -70,6 +70,38 @@ export const NOTIFICATION_TEXT = {
     'zh-TW': { title: '店家正在等你', message: '{shop} 正為你保留 {time} 的座位，想確認你是否還會到。請打開訂位，告知你在路上或取消訂位。' },
     th: { title: 'ร้านกำลังรอคุณอยู่', message: '{shop} กำลังกันโต๊ะเวลา {time} ไว้ให้และถามว่าคุณยังจะมาไหม เปิดการจองเพื่อแจ้งว่ากำลังไป หรือยกเลิก' }
   },
+  booking_table_changed: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Quán đã đổi bàn của bạn', message: '{shop} đã đổi bàn lúc {time} của bạn từ {from} sang {to}. Mở lịch đặt bàn để Đồng ý hoặc Không đồng ý. Nếu bạn không đồng ý, hồ sơ của quán sẽ ghi "quán không chuẩn bị bàn" và bạn được huỷ mà không bị trừ điểm.' },
+    // i18n-exempt-end
+    en: { title: 'The shop changed your table', message: '{shop} moved your {time} booking from table {from} to {to}. Open your bookings to Agree or Disagree. If you disagree, the shop record will note "table not prepared" and you may cancel without losing points.' },
+    'zh-TW': { title: '店家已更換你的座位', message: '{shop} 已將你 {time} 的訂位從 {from} 改到 {to}。請打開訂位選擇「同意」或「不同意」。若你不同意，店家紀錄將註記「店家未準備座位」，你也可以取消訂位而不扣分。' },
+    th: { title: 'ร้านเปลี่ยนโต๊ะของคุณ', message: '{shop} ย้ายการจองเวลา {time} ของคุณจากโต๊ะ {from} ไปโต๊ะ {to} เปิดการจองเพื่อกด "ยอมรับ" หรือ "ไม่ยอมรับ" หากไม่ยอมรับ ประวัติร้านจะถูกบันทึกว่า "ร้านไม่ได้เตรียมโต๊ะ" และคุณยกเลิกได้โดยไม่เสียคะแนน' }
+  },
+  complaint_reply: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Tổng đài MOBLER đã trả lời', message: 'Tổng đài đã trả lời khiếu nại về lượt đặt ở {shop} lúc {time}. Mở lịch đặt bàn để xem.' },
+    // i18n-exempt-end
+    en: { title: 'MOBLER support replied', message: 'Support replied to your complaint about the {time} booking at {shop}. Open your bookings to read it.' },
+    'zh-TW': { title: 'MOBLER 客服已回覆', message: '客服已回覆你對 {shop} {time} 訂位的申訴，請打開訂位查看。' },
+    th: { title: 'ฝ่ายช่วยเหลือ MOBLER ตอบแล้ว', message: 'ฝ่ายช่วยเหลือตอบเรื่องร้องเรียนการจองที่ {shop} เวลา {time} แล้ว เปิดการจองเพื่ออ่าน' }
+  },
+  complaint_resolved: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Khiếu nại đã được xử lý', message: 'Khiếu nại về lượt đặt ở {shop} lúc {time} đã được tổng đài xử lý. Mở lịch đặt bàn để xem kết quả.' },
+    // i18n-exempt-end
+    en: { title: 'Complaint resolved', message: 'Your complaint about the {time} booking at {shop} has been resolved. Open your bookings to see the outcome.' },
+    'zh-TW': { title: '申訴已處理', message: '你對 {shop} {time} 訂位的申訴已處理，請打開訂位查看結果。' },
+    th: { title: 'ดำเนินการเรื่องร้องเรียนแล้ว', message: 'เรื่องร้องเรียนการจองที่ {shop} เวลา {time} ได้รับการดำเนินการแล้ว เปิดการจองเพื่อดูผล' }
+  },
+  complaint_rejected: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Khiếu nại không được chấp nhận', message: 'Tổng đài không chấp nhận khiếu nại về lượt đặt ở {shop} lúc {time}. Mở lịch đặt bàn để xem lý do.' },
+    // i18n-exempt-end
+    en: { title: 'Complaint not accepted', message: 'Support did not accept your complaint about the {time} booking at {shop}. Open your bookings to see why.' },
+    'zh-TW': { title: '申訴未被受理', message: '客服未受理你對 {shop} {time} 訂位的申訴，請打開訂位查看原因。' },
+    th: { title: 'ไม่รับเรื่องร้องเรียน', message: 'ฝ่ายช่วยเหลือไม่รับเรื่องร้องเรียนการจองที่ {shop} เวลา {time} เปิดการจองเพื่อดูเหตุผล' }
+  },
   booking_released: {
     vi: { title: 'Bàn của bạn đã được nhả', message: 'Quá giờ hẹn ở {shop} mà chưa thấy bạn nhận bàn, nên bàn đã được mở lại cho khách khác. Bạn vẫn đặt lại được nếu còn chỗ.' },
     en: { title: 'Your table was released', message: 'Your booking time at {shop} passed without a check-in, so the table was opened to other guests. You can still book again if there is space.' },
@@ -159,6 +191,38 @@ export const NOTIFICATION_TEXT = {
     en: { title: 'Booking request expired', message: 'The request from {guest} for {time} passed its time without being confirmed or declined, so the system closed it. The guest has been told.' },
     'zh-TW': { title: '訂位申請已過期', message: '{guest} {time} 的訂位申請已過預約時間，店家未確認也未婉拒，系統已將其關閉，並已通知客人。' },
     th: { title: 'คำขอจองหมดอายุ', message: 'คำขอของ {guest} เวลา {time} เลยเวลานัดแล้วโดยร้านยังไม่ได้ยืนยันหรือปฏิเสธ ระบบจึงปิดคำขอ และแจ้งลูกค้าแล้ว' }
+  },
+  shop_booking_change_requested: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Khách xin sửa lượt đặt', message: '{guest} xin sửa lượt đặt {time}: bàn {to}, {guests} người. Mở lịch đặt bàn để chấp nhận hoặc từ chối.' },
+    // i18n-exempt-end
+    en: { title: 'Guest asks to change a booking', message: '{guest} asks to change the {time} booking: table {to}, {guests} guests. Open bookings to accept or decline.' },
+    'zh-TW': { title: '客人申請修改訂位', message: '{guest} 申請修改 {time} 的訂位：座位 {to}，{guests} 人。請打開訂位接受或拒絕。' },
+    th: { title: 'ลูกค้าขอแก้ไขการจอง', message: '{guest} ขอแก้ไขการจองเวลา {time}: โต๊ะ {to} จำนวน {guests} คน เปิดการจองเพื่อยอมรับหรือปฏิเสธ' }
+  },
+  booking_change_accepted: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Quán đã nhận thay đổi', message: '{shop} đã nhận thay đổi lượt đặt {time} của bạn: bàn {to}, {guests} người.' },
+    // i18n-exempt-end
+    en: { title: 'Change accepted', message: '{shop} accepted your change to the {time} booking: table {to}, {guests} guests.' },
+    'zh-TW': { title: '店家已接受修改', message: '{shop} 已接受你 {time} 訂位的修改：座位 {to}，{guests} 人。' },
+    th: { title: 'ร้านยอมรับการแก้ไขแล้ว', message: '{shop} ยอมรับการแก้ไขการจองเวลา {time} ของคุณแล้ว: โต๊ะ {to} จำนวน {guests} คน' }
+  },
+  booking_change_declined: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Quán không nhận thay đổi', message: '{shop} không nhận thay đổi lượt đặt {time}. Lượt đặt của bạn giữ nguyên như cũ.' },
+    // i18n-exempt-end
+    en: { title: 'Change declined', message: '{shop} declined your change to the {time} booking. Your booking stays as it was.' },
+    'zh-TW': { title: '店家未接受修改', message: '{shop} 未接受你 {time} 訂位的修改，原訂位維持不變。' },
+    th: { title: 'ร้านไม่ยอมรับการแก้ไข', message: '{shop} ไม่ยอมรับการแก้ไขการจองเวลา {time} การจองของคุณยังคงเดิม' }
+  },
+  shop_table_change_declined: {
+    // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
+    vi: { title: 'Khách không đồng ý đổi bàn', message: '{guest} không đồng ý đổi bàn lúc {time} từ {from} sang {to}. Đã ghi vào hồ sơ quán: quán không chuẩn bị bàn. Khách được huỷ mà không bị trừ điểm.' },
+    // i18n-exempt-end
+    en: { title: 'Guest disagreed with the table change', message: '{guest} disagreed with moving the {time} booking from {from} to {to}. Recorded on the shop record: table not prepared. The guest may cancel without losing points.' },
+    'zh-TW': { title: '客人不同意更換座位', message: '{guest} 不同意將 {time} 的訂位從 {from} 改到 {to}。已記入店家紀錄：店家未準備座位。客人可取消訂位而不扣分。' },
+    th: { title: 'ลูกค้าไม่ยอมรับการเปลี่ยนโต๊ะ', message: '{guest} ไม่ยอมรับการย้ายการจองเวลา {time} จาก {from} ไป {to} บันทึกในประวัติร้านแล้ว: ร้านไม่ได้เตรียมโต๊ะ ลูกค้ายกเลิกได้โดยไม่เสียคะแนน' }
   }
 } satisfies Record<string, Record<NotificationLanguage, Text>>;
 

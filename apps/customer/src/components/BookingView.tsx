@@ -41,12 +41,14 @@ import { useAuth } from '../context/AuthContext';
 import { api, http } from '../services/api';
 import { RealtimeStatus } from '@shared/api/realtime';
 import { subscribeRealtime } from '@shared/api/realtimeHub';
-import { AvailabilityResponse, AvailabilityTable, isTableFree, toIsoDate } from '@shared/booking';
+import { AvailabilityResponse, AvailabilityTable, BookingDTO, isTableFree, toIsoDate } from '@shared/booking';
 
 interface Props {
   id: string;
   shops?: CoffeeShop[];
   initialVoucher?: AppliedVoucherInfo;
+  /** BKG-15: change this booking instead of making a new one. Date and time stay fixed. */
+  editBooking?: BookingDTO;
   onNavigate: (view: ViewState) => void;
 }
 
@@ -192,7 +194,7 @@ const PAYMENT_OPTIONS: {
 export type BookingStep = 'date' | 'time' | 'table' | 'menu' | 'confirm' | 'payment';
 const STEP_ORDER: BookingStep[] = ['date', 'time', 'table', 'menu', 'confirm', 'payment'];
 
-export default function BookingView({ id, shops, initialVoucher, onNavigate }: Props) {
+export default function BookingView({ id, shops, initialVoucher, editBooking, onNavigate }: Props) {
   const { theme } = useTheme();
   const isLight = theme === 'light';
   const { language, t, translateShop, translateMenuItem } = useLanguage();
@@ -231,8 +233,8 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
     s.name.toLowerCase() === targetId.toLowerCase()
   );
   const shop = rawShop ? translateShop(rawShop) : undefined;
-  const [selectedDate, setSelectedDate] = useState('Today');
-  const [selectedTime, setSelectedTime] = useState(TIME_SLOTS[2]);
+  const [selectedDate, setSelectedDate] = useState(editBooking?.date ?? 'Today');
+  const [selectedTime, setSelectedTime] = useState(editBooking?.time ?? TIME_SLOTS[2]);
   const [selectedTable, setSelectedTable] = useState<AvailabilityTable | null>(null);
   
   /*
@@ -251,14 +253,19 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   // REAL record the server returned. The old screen showed a locally invented code next to
   // a placeholder QR, so a guest who ever saw it would have been handed a check-in code the
   // backend has never heard of.
-  const [step, setStep] = useState<BookingStep>('date');
+  const [step, setStep] = useState<BookingStep>(editBooking ? 'table' : 'date');
   
   // Detailed Cart with Ice & Sugar Customization
-  const [cartItems, setCartItems] = useState<CustomCartItem[]>([]);
+  const [cartItems, setCartItems] = useState<CustomCartItem[]>(() => (editBooking?.order?.items || []).map((i: any, n: number) => ({
+    cartId: `edit-${n}`, menuId: '', name: i.name, price: i.price, basePrice: i.price, image: i.image || '', category: '',
+    quantity: i.quantity, size: i.size, ice: i.ice || '', sugar: i.sugar || '', note: i.note
+  })));
   const [menuFilter, setMenuFilter] = useState(ALL_CATEGORIES);
   const [bookingNote, setBookingNote] = useState('');
   const [appliedVoucher, setAppliedVoucher] = useState<{ code: string; discount: number; label: string; type?: string } | null>(
-    initialVoucher
+    editBooking?.voucher_applied
+      ? { code: editBooking.voucher_applied.code, discount: editBooking.voucher_applied.discount, label: editBooking.voucher_applied.label || editBooking.voucher_applied.code }
+      : initialVoucher
       ? { code: initialVoucher.code, discount: initialVoucher.discount, label: initialVoucher.label, type: initialVoucher.type }
       : null
   );
@@ -318,7 +325,13 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
 
   // ---------------- Live availability (real-time) ----------------
   const { isAuthenticated, openAuthModal } = useAuth();
-  const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
+  const [rawAvailability, setAvailability] = useState<AvailabilityResponse | null>(null);
+  // Editing: the guest's own booking must not make its own table look taken.
+  const availability = useMemo(() => rawAvailability && editBooking && rawAvailability.date === editBooking.date
+    ? { ...rawAvailability, reservations: rawAvailability.reservations.filter(r => !(r.table_id === editBooking.table_id && r.time === editBooking.time)) }
+    : rawAvailability, [rawAvailability, editBooking]);
+  const [voucherDropAsk, setVoucherDropAsk] = useState<string | null>(null);
+  const [editSending, setEditSending] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<{ code?: string; message: string } | null>(null);
   const [liveStatus, setLiveStatus] = useState<RealtimeStatus>('connecting');
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -390,6 +403,47 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
     }
   }, [availability, selectedTable, selectedTime, isoDate]);
 
+  const orderPayload = () => cartItems.length > 0 ? {
+    items: cartItems.map(c => ({
+      name: c.name,
+      quantity: c.quantity,
+      price: c.price,
+      // Raw values, not a sentence: the shop reads them in ITS language (see shared/orderItem.ts).
+      size: c.size || undefined,
+      ice: c.ice || undefined,
+      sugar: c.sugar || undefined,
+      note: c.note || undefined,
+      image: c.image
+    })),
+    subtotal: menuSubtotal,
+    total: grandTotal
+  } : undefined;
+
+  /** BKG-15: send the edit to the shop. The booking stays as it was until the shop accepts. */
+  const submitEdit = async (acceptVoucherDrop: boolean) => {
+    if (!editBooking || !selectedTable) return;
+    setSubmitError(null);
+    setVoucherDropAsk(null);
+    setEditSending(true);
+    try {
+      await api.requestBookingChange(editBooking.id, {
+        table_id: selectedTable.id, guests: selectedTable.seats_max, order: orderPayload(),
+        ...(acceptVoucherDrop ? { accept_voucher_drop: true } : {})
+      });
+      onNavigate({ name: 'bookings', highlightBookingId: editBooking.id });
+    } catch (err: any) {
+      if (err?.code === 'VOUCHER_DROPPED') { setVoucherDropAsk(err.data?.detail?.code || appliedVoucher?.code || ''); return; }
+      if (['TABLE_HELD', 'TABLE_LOCKED', 'TABLE_PARTY_SIZE', 'TABLE_NOT_FOUND', 'TABLE_OCCUPIED', 'TABLE_IN_SESSION'].includes(err?.code)) {
+        setSelectedTable(null);
+        setStep('table');
+        loadAvailability();
+      }
+      setSubmitError(err?.message || t('booking.failed', 'Đặt bàn thất bại, vui lòng thử lại'));
+    } finally {
+      setEditSending(false);
+    }
+  };
+
   const handleCompleteBookingAndVerify = async () => {
     setSubmitError(null);
     if (!isAuthenticated) {
@@ -414,21 +468,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
         guests: selectedTable?.seats_max || 2,
         table_id: selectedTable?.id,
         note: bookingNote || undefined,
-        order: cartItems.length > 0 ? {
-          items: cartItems.map(c => ({
-            name: c.name,
-            quantity: c.quantity,
-            price: c.price,
-            // Raw values, not a sentence: the shop reads them in ITS language (see shared/orderItem.ts).
-            size: c.size || undefined,
-            ice: c.ice || undefined,
-            sugar: c.sugar || undefined,
-            note: c.note || undefined,
-            image: c.image
-          })),
-          subtotal: menuSubtotal,
-          total: grandTotal
-        } : undefined,
+        order: orderPayload(),
         voucher_applied: appliedVoucher || undefined,
         payment_method: paymentMethod,
         deposit_fee: depositFee,
@@ -840,7 +880,8 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
         <div className="w-full max-w-4xl mx-auto flex items-center justify-between">
           <button 
             onClick={() => {
-              if (step === 'time') setStep('date');
+              if (editBooking && step === 'table') onNavigate({ name: 'bookings', highlightBookingId: editBooking.id });
+              else if (step === 'time') setStep('date');
               else if (step === 'table') setStep('time');
               else if (step === 'menu') setStep('table');
               else if (step === 'confirm') {
@@ -941,6 +982,15 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               <span>{liveNotice}</span>
             </div>
           )}
+          {voucherDropAsk !== null && (
+            <div role="alertdialog" className="rounded-xl border px-3 py-2.5 text-xs space-y-2 bg-amber-50 text-amber-900 border-amber-300">
+              <p className="font-bold">{t('booking.edit.voucherDropped', 'Mã {code} không còn áp dụng cho đơn mới. Vẫn gửi và bỏ mã?').replace('{code}', voucherDropAsk)}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => submitEdit(true)} disabled={editSending} className="py-2 rounded-lg font-bold bg-amber-600 text-white min-h-[40px]">{t('booking.edit.sendAnyway', 'Vẫn gửi')}</button>
+                <button type="button" onClick={() => setVoucherDropAsk(null)} className="py-2 rounded-lg font-bold border border-amber-300 min-h-[40px]">{t('booking.edit.back', 'Quay lại')}</button>
+              </div>
+            </div>
+          )}
           {submitError && (
             <div role="alert" className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs bg-rose-50 text-rose-700 border-rose-300">
               <AlertCircle size={15} className="mt-0.5 shrink-0" />
@@ -1019,8 +1069,9 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={!!editBooking}
                 onClick={() => setStep('date')}
-                className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-left min-w-0 transition-colors ${
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-left min-w-0 transition-colors disabled:cursor-default ${
                   isLight ? 'bg-white border-red-200 hover:bg-red-50' : 'bg-[#18130F] border-[#3E3023] hover:bg-[#201A16]'
                 }`}
               >
@@ -1036,8 +1087,9 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               </button>
               <button
                 type="button"
+                disabled={!!editBooking}
                 onClick={() => setStep('time')}
-                className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-left min-w-0 transition-colors ${
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-left min-w-0 transition-colors disabled:cursor-default ${
                   isLight ? 'bg-white border-red-200 hover:bg-red-50' : 'bg-[#18130F] border-[#3E3023] hover:bg-[#201A16]'
                 }`}
               >
@@ -1363,7 +1415,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   <p className="text-xs text-slate-500 truncate max-w-[220px]">{shop.address}</p>
                 </div>
                 <button 
-                  onClick={() => setStep('date')} 
+                  onClick={() => setStep(editBooking ? 'table' : 'date')} 
                   className={`text-xs font-bold underline ${isLight ? 'text-[#800020]' : 'text-[#D4AF37]'}`}
                 >
                   {t('booking.changeBtn', 'Thay đổi')}
@@ -1590,6 +1642,17 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                 }`}
                 rows={2}
               />
+              {(() => {
+                const wc = t('booking.noteWheelchair', 'Ưu tiên vị trí cho xe lăn');
+                const on = bookingNote.includes(wc);
+                return (
+                  <button type="button" aria-pressed={on}
+                    onClick={() => setBookingNote(on ? bookingNote.replace(wc, '').replace(/^[\s,]+|[\s,]+$/g, '') : (bookingNote.trim() ? `${bookingNote.trim()}, ${wc}` : wc))}
+                    className={`mt-1.5 rounded-full px-3 min-h-[32px] text-[11px] font-bold border ${on ? 'bg-red-600 text-white border-red-600' : isLight ? 'bg-white border-red-300 text-slate-700' : 'bg-[#1A1510] border-[#3E3023] text-[#EBE3DB]'}`}>
+                    ♿ {wc}
+                  </button>
+                );
+              })()}
             </div>
 
             {/* Price breakdown */}
@@ -2351,12 +2414,13 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
             </div>
 
             <button 
-              onClick={() => setStep('payment')}
+              onClick={() => (editBooking ? submitEdit(false) : setStep('payment'))}
+              disabled={editSending}
               className={`w-full py-3.5 md:py-4 rounded-xl font-bold text-sm text-white shadow-md flex items-center justify-center gap-2 transition-all ${
                 isLight ? 'bg-gradient-to-r from-[#800020] to-[#6B0D1B]' : 'bg-gradient-to-r from-[#B88645] to-[#8B6E4E]'
               }`}
             >
-              <span>{t('booking.proceedPayment', 'Tiếp tục thanh toán')} ({formatCurrency(grandTotal)})</span>
+              <span>{editBooking ? t('booking.edit.submit', 'Gửi yêu cầu sửa cho quán') : t('booking.proceedPayment', 'Tiếp tục thanh toán')} ({formatCurrency(grandTotal)})</span>
               <ChevronRight size={16} />
             </button>
           </div>

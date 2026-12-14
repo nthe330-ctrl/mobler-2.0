@@ -5,6 +5,7 @@ import { ViewState } from '../App';
 import { useTheme } from '@shared/context/ThemeContext';
 import { useLanguage } from '@shared/context/LanguageContext';
 import { LanguageControlButton } from './LanguageSelectorModal';
+import ComplaintPanel from './ComplaintPanel';
 import { useAuth } from '../context/AuthContext';
 import { api, http, BookingData } from '../services/api';
 import { subscribeRealtime } from '@shared/api/realtimeHub';
@@ -194,6 +195,18 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
       setCancelling(false);
     }
   };
+
+  const answerTableChange = async (id: string, accept: boolean) => {
+    try {
+      const res = await api.answerTableChange(id, accept);
+      setRawBookings(prev => prev.map(b => (b.id === id ? res.booking : b)));
+      setToast(accept ? t('bookings.tableChange.agreed', 'Bạn đã đồng ý đổi bàn') : t('bookings.tableChange.declined', 'Bạn không đồng ý đổi bàn'));
+    } catch (err: any) {
+      setToast(err?.message || t('bookings.tableChange.failed', 'Không gửi được câu trả lời'));
+    }
+    setTimeout(() => setToast(null), 5000);
+  };
+  const tableChangeOf = (id: string) => rawBookings.find(b => b.id === id)?.table_change;
 
   const reviewDone = !!selectedBooking && reviewedBookingIds.includes(selectedBooking.id);
 
@@ -848,6 +861,44 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                   <strong>{t('bookings.shopMessage', 'Lời nhắn từ quán:')}</strong> {selectedBooking.shopNote}
                 </div>
               )}
+
+              {(() => {
+                const change = tableChangeOf(selectedBooking.id);
+                if (!change || change.response || !['pending', 'confirmed'].includes(selectedBooking.liveStatus)) return null;
+                return (
+                  <div role="status" className="rounded-xl border px-3 py-2.5 text-xs space-y-2 bg-amber-50 border-amber-200 text-amber-900 dark:bg-[#2A2116] dark:border-[#5C4526] dark:text-amber-200">
+                    <p className="font-bold">{t('bookings.tableChange.title', 'Quán đã đổi bàn của bạn từ {from} sang {to}').replace('{from}', change.from_name).replace('{to}', change.to_name)}</p>
+                    <p>{t('bookings.tableChange.note', '')}</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => answerTableChange(selectedBooking.id, true)}
+                        className="py-2 rounded-lg font-bold bg-emerald-600 text-white min-h-[40px]">{t('bookings.tableChange.agree', 'Đồng ý')}</button>
+                      <button type="button" onClick={() => answerTableChange(selectedBooking.id, false)}
+                        className="py-2 rounded-lg font-bold border border-rose-300 text-rose-700 bg-white dark:bg-transparent min-h-[40px]">{t('bookings.tableChange.disagree', 'Không đồng ý')}</button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const raw = rawBookings.find(b => b.id === selectedBooking.id);
+                if (!raw || !['pending', 'confirmed'].includes(raw.status)) return null;
+                const cr = raw.change_request;
+                if (cr?.status === 'pending') {
+                  return (
+                    <p role="status" className="rounded-xl border px-3 py-2 text-xs font-bold bg-amber-50 border-amber-200 text-amber-900 dark:bg-[#2A2116] dark:border-[#5C4526] dark:text-amber-200">
+                      {t('bookings.edit.pending', 'Đang chờ quán duyệt thay đổi: bàn {table}, {guests} người').replace('{table}', cr.table_name).replace('{guests}', String(cr.guests))}
+                    </p>
+                  );
+                }
+                return (
+                  <button type="button" onClick={() => onNavigate({ name: 'booking', id: raw.shop_id, editBooking: raw })}
+                    className="w-full py-2.5 rounded-xl font-bold text-xs border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 dark:bg-transparent dark:text-stone-200 dark:border-[#3E3023] min-h-[40px]">
+                    ✎ {t('bookings.edit.button', 'Sửa thông tin đặt bàn')}
+                  </button>
+                );
+              })()}
+
+              <ComplaintPanel key={selectedBooking.id} bookingId={selectedBooking.id} status={selectedBooking.liveStatus} />
 
               {(selectedBooking.liveStatus === 'pending' || selectedBooking.liveStatus === 'confirmed') && (
                 <button

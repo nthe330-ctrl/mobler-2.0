@@ -18,14 +18,16 @@ import { publish, topics, issueTicket, streamHandler, realtimeStats } from './re
 import { storage, isOwnUploadUrl } from './storage';
 import { consumeShopVoucher, isSafeImage, publicMenu, registerShopDataRoutes, shopVouchersAsRecords } from './shopData';
 import { audit, registerStaffRoutes, staffAllowed } from './staff';
+import { registerComplaintRoutes } from './complaints';
 import { hasBookableTable, registerFloorPlanRoutes } from './floorPlan';
-import { checkInRefusal, endVisit, openSession, registerSessionRoutes, sessionAtTable, sessionOfBooking } from './sessions';
+import { checkInRefusal, minutesUntil, tableChangeRefusal, endVisit, openSession, registerSessionRoutes, sessionAtTable, sessionOfBooking } from './sessions';
 import { DEFAULT_CURRENCY, isCurrencyCode, toCurrencyCode } from '../../shared/currency';
 import type { ShopErrorCode } from '../../shared/apiErrors';
 import { getUserAchievements, syncUserAchievements, getShopLoyalty, expireAndListWalletVouchers, PersonalVoucher } from './achievements';
 import { getUserRank } from './ranks';
 import { ACHIEVEMENTS } from '../../shared/achievements';
 import { sanitizeOrderItem } from '../../shared/orderItem';
+import { nameWithAddons, pickAddons } from '../../shared/menuAddons';
 import { CoffeeShop } from '../../shared/types';
 import { fitsParty } from '../../shared/floorPlan';
 import { segmentOfCustomer, voucherTargetsSegment } from '../../shared/customerSegment';
@@ -54,6 +56,8 @@ import {
   normalizePhone,
   parseBookingQr,
   DEFAULT_PAYMENT_TIER,
+  TABLE_CHANGE_REASONS,
+  TableChange
 } from '../../shared/booking';
 import { notify, notifyShopStaff, NotificationEvent, listNotifications, countUnread, markRead, markAllRead } from './notifications';
 import { recordNoShow, countNoShowAgainstCustomer, releaseNoShowMark, reliabilityOf } from './noShow';
@@ -217,6 +221,54 @@ function voucherUsesBy(userId: string, shopId: string, code: string): number {
     db.getBookingsByUserId(userId).filter(b => b.shop_id === shopId && same(b.voucher_applied?.code) && !['cancelled', 'rejected', 'expired'].includes(b.status)).length +
     db.getOrdersByUserId(userId).filter(o => o.shop_id === shopId && same(o.voucher_code) && o.status !== 'cancelled').length
   );
+}
+
+/** The till order for a booking's pre-order, stamped in the shop's currency of the moment. */
+function bookingOrder(booking: BookingRecord, shop: CoffeeShop, now: string): OrderRecord {
+  return {
+    id: `ord-${Date.now()}`,
+    // Stamped at creation, never looked up later: this is what keeps a shop's
+    // currency change from silently restating the value of past orders.
+    currency_code: toCurrencyCode(shop.currency_code),
+    order_code: db.nextOrderCode(shop.id, 'MOBLER-ORD'),
+    shop_id: shop.id,
+    shop_name: shop.name,
+    user_id: booking.user_id,
+    user_name: booking.user_name,
+    table_id: booking.table_id,
+    booking_id: booking.id,
+    items: booking.order!.items.map((i: any) => ({
+      product_id: i.id || 'p-custom',
+      name: i.name,
+      price: i.price,
+      quantity: i.quantity,
+      note: i.options
+    })),
+    subtotal: booking.order!.subtotal || booking.order!.total || 0,
+    discount: booking.discount_amount || 0,
+    total: booking.grand_total || booking.order!.total || 0,
+    status: 'pending',
+    payment_method: booking.payment_method === 'at_store' ? 'cash'
+      : booking.payment_method === 'vietqr' ? 'vnpay'
+      : booking.payment_method === 'card' ? 'card' : 'momo',
+    payment_status: 'pending',
+    created_at: now
+  };
+}
+
+/**
+ * The booking's voucher re-applied to an edited order. Looked up whatever its status, since this
+ * booking already used it; dropped when the new order is under its minimum.
+ */
+function editedDiscount(booking: BookingRecord, value: number): { discount: number; dropped: boolean } {
+  const wanted = booking.voucher_applied?.code?.toUpperCase();
+  if (!wanted) return { discount: 0, dropped: false };
+  const wallet: any[] = (db.findUserById(booking.user_id) as any)?.wallet_vouchers || [];
+  const v: any = [...wallet, ...shopVouchersAsRecords(booking.shop_id), ...db.getVouchers().filter(x => !x.shop_id)]
+    .find((x: any) => String(x.code).toUpperCase() === wanted);
+  if (v?.min_order && value < v.min_order) return { discount: 0, dropped: true };
+  const discount = v ? Math.round(voucherDiscount(v, value)) : booking.discount_amount || 0;
+  return { discount: Math.min(value, discount), dropped: false };
 }
 
 function voucherDiscount(voucher: any, orderValue: number): number {
@@ -974,38 +1026,7 @@ export function registerCoreRoutes(app: Express) {
 
       db.createBooking(booking);
 
-      if (booking.order) {
-        const newOrder: OrderRecord = {
-          id: `ord-${Date.now()}`,
-          // Stamped at creation, never looked up later: this is what keeps a shop's
-          // currency change from silently restating the value of past orders.
-          currency_code: toCurrencyCode(shop.currency_code),
-          order_code: db.nextOrderCode(shop.id, 'MOBLER-ORD'),
-          shop_id: shop.id,
-          shop_name: shop.name,
-          user_id: booking.user_id,
-          user_name: booking.user_name,
-          table_id: tableId,
-          booking_id: booking.id,
-          items: booking.order.items.map((i: any) => ({
-            product_id: i.id || 'p-custom',
-            name: i.name,
-            price: i.price,
-            quantity: i.quantity,
-            note: i.options
-          })),
-          subtotal: booking.order.subtotal || booking.order.total || 0,
-          discount: booking.discount_amount || 0,
-          total: booking.grand_total || booking.order.total || 0,
-          status: 'pending',
-          payment_method: booking.payment_method === 'at_store' ? 'cash'
-            : booking.payment_method === 'vietqr' ? 'vnpay'
-            : booking.payment_method === 'card' ? 'card' : 'momo',
-          payment_status: 'pending',
-          created_at: now
-        };
-        db.createOrder(newOrder);
-      }
+      if (booking.order) db.createOrder(bookingOrder(booking, shop, now));
 
       // If a personal reward voucher was applied, mark it used so it can't be reused.
       const appliedCode = booking.voucher_applied?.code;
@@ -1186,16 +1207,19 @@ export function registerCoreRoutes(app: Express) {
       const opts = it.selected_options || {};
       const size = product.allowSizeCustomization ? product.sizeOptions?.find((s: any) => s.sizeCode === opts.size) : undefined;
       const pick = (allowed: boolean, list: string[] | undefined, v: unknown) => (allowed && typeof v === 'string' && list?.includes(v) ? v : undefined);
+      const extras = pickAddons(product.addonGroups, it.addons);
+      if (!extras) return res.status(400).json({ error: 'Món thêm không hợp lệ', code: 'ADDONS_INVALID', detail: { item: product.name } });
       formattedItems.push({
         product_id: product.id,
-        name: size ? `${product.name} (${size.name})` : product.name,
+        name: nameWithAddons(size ? `${product.name} (${size.name})` : product.name, extras.addons),
         // A size price is the full price at that size; without a size, the lowest one (= what the menu shows).
-        price: size ? size.price : product.allowSizeCustomization && product.sizeOptions?.length ? Math.min(...product.sizeOptions.map((s: any) => s.price)) : product.price,
+        price: extras.extra + (size ? size.price : product.allowSizeCustomization && product.sizeOptions?.length ? Math.min(...product.sizeOptions.map((s: any) => s.price)) : product.price),
         quantity,
         selected_options: {
           size: size?.sizeCode,
           sugar: pick(product.allowSugarCustomization, product.sugarOptions, opts.sugar),
-          ice: pick(product.allowIceCustomization, product.iceOptions, opts.ice)
+          ice: pick(product.allowIceCustomization, product.iceOptions, opts.ice),
+          ...(extras.addons.length ? { addons: extras.addons } : {})
         },
         note: typeof it.note === 'string' ? it.note.slice(0, 200) : undefined
       });
@@ -1318,6 +1342,7 @@ export function registerCoreRoutes(app: Express) {
   registerShopDataRoutes(app);
   registerStaffRoutes(app);
   registerFloorPlanRoutes(app);
+  registerComplaintRoutes(app);
   registerSessionRoutes(app, { completeBooking, slotMinutes: shopId => slotDuration(db.getShopById(shopId)) });
 
   const shopOnly = [authenticateToken, requireAccount('shop')] as const;
@@ -1579,6 +1604,8 @@ export function registerCoreRoutes(app: Express) {
     // in fact sitting there, so this undo stays open for a day and clears the mark.
     // It restores the hold (`confirmed`); presence itself still needs the guest's QR.
     if (wasNoShow) {
+      const staff = staffAllowed(req, res, booking.shop_id, 'session.manage');
+      if (staff === false) return;
       const markedAt = booking.no_show_at ? Date.parse(booking.no_show_at) : 0;
       const ageMin = markedAt ? (Date.now() - markedAt) / 60_000 : Infinity;
       if (ageMin > NO_SHOW_REVERT_WINDOW_MIN) {
@@ -1587,6 +1614,10 @@ export function registerCoreRoutes(app: Express) {
       db.updateBooking(booking.id, { no_show_at: undefined, no_show_confirmed_at: undefined });
       releaseNoShowMark(booking.user_id, booking.id);
       creditOnNoShowRevert(booking);
+      audit(req, booking.shop_id, staff, {
+        action: 'booking.no_show_revert', entity: 'booking', entity_id: booking.id, reason: note,
+        before: { status: 'no_show' }, after: { status: next }
+      });
     }
 
     if (next === 'no_show') {
@@ -1750,7 +1781,7 @@ export function registerCoreRoutes(app: Express) {
     if (refusal) return res.status(refusal.status).json({ ...refusal, booking });
 
     if (alt !== undefined) {
-      db.updateBooking(booking.id, { table_id: alt });
+      db.updateBooking(booking.id, { table_id: alt, table_name: db.getTable(booking.shop_id, alt)?.code || alt });
       audit(req, booking.shop_id, staff, {
         action: 'booking.check_in_other_table', entity: 'booking', entity_id: booking.id,
         before: { table_id: booking.table_id }, after: { table_id: alt }
@@ -1769,6 +1800,182 @@ export function registerCoreRoutes(app: Express) {
       achievements_unlocked: ach.newlyUnlocked,
       can_review: true
     });
+  });
+
+  /**
+   * Staff move a booking that is not seated yet to another table (any front-of-house role).
+   * It takes effect at once; the guest is told and may answer Agree / Disagree afterwards.
+   */
+  app.put('/api/merchant/bookings/:id/table', ...shopOnly, (req: AuthRequest, res: Response) => {
+    const booking = db.getBookingById(req.params.id);
+    if (!booking || !canManageShop(req.user, booking.shop_id)) {
+      return res.status(404).json({ error: 'Không tìm thấy lịch đặt', code: 'BOOKING_NOT_FOUND' });
+    }
+    const reason = req.body?.reason;
+    if (!TABLE_CHANGE_REASONS.includes(reason)) {
+      return res.status(400).json({ error: 'Chưa chọn lý do đổi bàn', code: 'TABLE_CHANGE_REASON_REQUIRED' });
+    }
+    const staff = staffAllowed(req, res, booking.shop_id, 'session.manage');
+    if (staff === false) return;
+    const refusal = tableChangeRefusal(booking, req.body?.table_id, slotDuration(db.getShopById(booking.shop_id)));
+    if (refusal) return res.status(refusal.status).json({ ...refusal, booking });
+
+    const to = db.getTable(booking.shop_id, req.body.table_id)!;
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+    const change: TableChange = {
+      from: booking.table_id || '', from_name: booking.table_name || booking.table_id || '',
+      to: to.id, to_name: to.code, reason, ...(note ? { note } : {}), at: new Date().toISOString()
+    };
+    const updated = db.updateBooking(booking.id, { table_id: to.id, table_name: to.code, table_change: change })!;
+    audit(req, booking.shop_id, staff, {
+      action: 'booking.change_table', entity: 'booking', entity_id: booking.id,
+      reason: note ? `${reason}: ${note}` : reason,
+      before: { table_id: booking.table_id }, after: { table_id: to.id }
+    });
+    broadcastBooking('updated', updated);
+    notify({
+      user_id: updated.user_id, shop_id: updated.shop_id, type: 'booking', event: 'booking_table_changed', booking_id: updated.id,
+      params: { shop: updated.shop_name, time: updated.time, date: updated.date, from: change.from_name, to: change.to_name }
+    });
+    res.json({ message: 'Đã đổi bàn', booking: updated });
+  });
+
+  /**
+   * The guest's answer to the shop's table change. "Disagree" does not undo the change (the
+   * shop decides seating); it marks the shop's record and lets the guest cancel free.
+   */
+  app.post('/api/bookings/:id/table-change', authenticateToken, requireAccount('customer'), (req: AuthRequest, res: Response) => {
+    const booking = db.getBookingById(req.params.id);
+    if (!booking || booking.user_id !== req.user!.userId || !booking.table_change) {
+      return res.status(404).json({ error: 'Không tìm thấy thông tin đặt bàn', code: 'BOOKING_NOT_FOUND' });
+    }
+    if (booking.table_change.response) {
+      return res.status(409).json({ error: 'Bạn đã trả lời việc đổi bàn này', code: 'TABLE_CHANGE_NOT_PENDING', booking });
+    }
+    const accept = req.body?.accept === true;
+    const change: TableChange = { ...booking.table_change, response: accept ? 'accepted' : 'declined', responded_at: new Date().toISOString() };
+    const updated = db.updateBooking(booking.id, { table_change: change })!;
+    if (!accept) {
+      audit(req, booking.shop_id, null, {
+        action: 'booking.table_change_declined', entity: 'booking', entity_id: booking.id,
+        reason: 'Quán không chuẩn bị bàn', before: { table_id: change.from }, after: { table_id: change.to }
+      });
+      notifyShopStaff(booking.shop_id, {
+        type: 'booking', event: 'shop_table_change_declined',
+        params: { guest: booking.user_name, time: booking.time, from: change.from_name, to: change.to_name }
+      });
+    }
+    broadcastBooking('updated', updated);
+    res.json({ booking: updated });
+  });
+
+  /**
+   * BKG-15: the guest edits a booking (table and party, pre-order; never the time). It goes to
+   * the shop as a request; the booking stays as it was until the shop accepts. The new table is
+   * not held meanwhile, so accepting checks it again (owner's decision 14/12/2026).
+   */
+  app.post('/api/bookings/:id/change-request', authenticateToken, requireAccount('customer'), (req: AuthRequest, res: Response) => {
+    const booking = db.getBookingById(req.params.id);
+    if (!booking || booking.user_id !== req.user!.userId) {
+      return res.status(404).json({ error: 'Không tìm thấy thông tin đặt bàn', code: 'BOOKING_NOT_FOUND' });
+    }
+    if (!['pending', 'confirmed'].includes(booking.status) || minutesUntil(booking) <= 0) {
+      return res.status(409).json({ error: 'Chỉ sửa được lượt đặt chưa tới giờ hẹn', code: 'BOOKING_EDIT_CLOSED', booking });
+    }
+    if (booking.change_request?.status === 'pending') {
+      return res.status(409).json({ error: 'Đang chờ quán duyệt lần sửa trước', code: 'BOOKING_EDIT_PENDING', booking });
+    }
+    const shop = db.getShopById(booking.shop_id)!;
+    const tableId = String(req.body?.table_id || booking.table_id || '');
+    const table = buildAvailability(shop, booking.date).tables.find(t => t.id === tableId);
+    if (!table) return res.status(400).json({ error: 'Bàn không tồn tại', code: 'TABLE_NOT_FOUND' });
+    const guests = Math.max(1, Math.min(50, Number(req.body?.guests) || table.seats_max));
+    if (!fitsParty(table, guests)) {
+      return res.status(409).json({ error: `Bàn này dành cho ${table.seats_min}–${table.seats_max} khách`, code: 'TABLE_PARTY_SIZE', detail: { seats_min: table.seats_min, seats_max: table.seats_max } });
+    }
+    // Never onto a table another booking holds or a party sits at.
+    if (tableId !== booking.table_id) {
+      const refusal = tableChangeRefusal({ ...booking, guests }, tableId, slotDuration(shop));
+      if (refusal) return res.status(refusal.status).json(refusal);
+    }
+    const raw = req.body?.order;
+    const order = raw && Array.isArray(raw.items) && raw.items.length > 0
+      ? { items: raw.items.slice(0, 50).map(sanitizeOrderItem), subtotal: Number(raw.subtotal) || undefined, total: Number(raw.total) || 0 }
+      : undefined;
+    const value = (order?.subtotal || 0) + (booking.deposit_fee || 0);
+    const { discount, dropped } = editedDiscount(booking, value);
+    if (dropped && req.body?.accept_voucher_drop !== true) {
+      return res.status(409).json({ error: 'Mã giảm giá không còn áp dụng cho đơn mới', code: 'VOUCHER_DROPPED', detail: { code: booking.voucher_applied!.code } });
+    }
+    const updated = db.updateBooking(booking.id, {
+      change_request: {
+        table_id: table.id, table_name: table.code, guests, ...(order ? { order } : {}), ...(dropped ? { voucher_dropped: true } : {}),
+        discount_amount: discount, grand_total: Math.max(0, value - discount), status: 'pending', requested_at: new Date().toISOString()
+      }
+    })!;
+    broadcastBooking('updated', updated);
+    notifyShopStaff(shop.id, {
+      type: 'booking', event: 'shop_booking_change_requested',
+      params: { guest: booking.user_name, time: booking.time, to: table.code, guests }
+    });
+    res.status(201).json({ booking: updated });
+  });
+
+  /** The shop's answer to the guest's edit. Accepting applies it and replaces the till order. */
+  app.put('/api/merchant/bookings/:id/change-request', ...shopOnly, (req: AuthRequest, res: Response) => {
+    const booking = db.getBookingById(req.params.id);
+    if (!booking || !canManageShop(req.user, booking.shop_id)) {
+      return res.status(404).json({ error: 'Không tìm thấy lịch đặt', code: 'BOOKING_NOT_FOUND' });
+    }
+    const cr = booking.change_request;
+    if (!cr || cr.status !== 'pending') {
+      return res.status(409).json({ error: 'Không có yêu cầu sửa đang chờ', code: 'BOOKING_EDIT_NOT_PENDING', booking });
+    }
+    const staff = staffAllowed(req, res, booking.shop_id, 'session.manage');
+    if (staff === false) return;
+    const accept = req.body?.accept === true;
+    const shop = db.getShopById(booking.shop_id)!;
+    if (accept) {
+      if (!['pending', 'confirmed'].includes(booking.status)) {
+        return res.status(409).json({ error: 'Chỉ sửa được lượt đặt chưa tới giờ hẹn', code: 'BOOKING_EDIT_CLOSED', booking });
+      }
+      if (cr.table_id !== booking.table_id) {
+        const refusal = tableChangeRefusal({ ...booking, guests: cr.guests }, cr.table_id, slotDuration(shop));
+        if (refusal) return res.status(refusal.status).json({ ...refusal, booking });
+      }
+    }
+    const now = new Date().toISOString();
+    const answered = { ...cr, status: accept ? 'accepted' as const : 'declined' as const, answered_at: now };
+    const updated = db.updateBooking(booking.id, accept ? {
+      table_id: cr.table_id, table_name: cr.table_name, guests: cr.guests, order: cr.order,
+      discount_amount: cr.discount_amount, grand_total: cr.grand_total,
+      voucher_applied: cr.voucher_dropped || !booking.voucher_applied ? undefined : { ...booking.voucher_applied, discount: cr.discount_amount },
+      change_request: answered
+    } : { change_request: answered })!;
+    if (accept) {
+      // The old till order is cancelled, not rewritten: what was ordered before stays on record.
+      for (const o of db.getOrdersByShopId(booking.shop_id)) {
+        if (o.booking_id !== booking.id || o.status !== 'pending') continue;
+        const cancelled = db.updateOrderStatus(o.id, 'cancelled', `shop:${req.user!.userId}`, 'booking changed');
+        if (cancelled) publish([topics.user(booking.user_id), topics.shop(booking.shop_id)], 'order', { action: 'updated', order: cancelled });
+      }
+      if (updated.order) {
+        const created = db.createOrder(bookingOrder(updated, shop, now));
+        publish([topics.user(booking.user_id), topics.shop(booking.shop_id)], 'order', { action: 'created', order: created });
+      }
+    }
+    audit(req, booking.shop_id, staff, {
+      action: accept ? 'booking.change_accepted' : 'booking.change_declined', entity: 'booking', entity_id: booking.id,
+      before: { table_id: booking.table_id, guests: booking.guests, grand_total: booking.grand_total },
+      after: { table_id: cr.table_id, guests: cr.guests, grand_total: cr.grand_total }
+    });
+    broadcastBooking('updated', updated);
+    notify({
+      user_id: updated.user_id, shop_id: updated.shop_id, type: 'booking', booking_id: updated.id,
+      event: accept ? 'booking_change_accepted' : 'booking_change_declined',
+      params: { shop: updated.shop_name, time: updated.time, date: updated.date, to: cr.table_name, guests: cr.guests }
+    });
+    res.json({ booking: updated });
   });
 
   /** Record money the shop has actually received for a booking pre-order. */

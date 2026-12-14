@@ -31,6 +31,8 @@ const LABEL_KEY: Record<string, string> = {
   available: 'shop.table.available', reserved: 'shop.table.reserved', occupied: 'shop.table.occupied', locked: 'shop.table.locked'
 };
 
+type Accepts = { reserved?: boolean; held?: boolean };
+
 export default function TableBoard({ shopId, tables, board, isToday, onOpenTill, onError }: {
   shopId: string;
   tables: AvailabilityResponse | null;
@@ -48,14 +50,17 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
   const [guests, setGuests] = useState(2);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
-  /** Set when the table is held for a booking now: a manager may still seat the walk-in, with a reason. */
-  const [held, setHeld] = useState<{ time: string; reason: string } | null>(null);
+  /**
+   * The server asked first: the table is held for a booked guest (with the minutes until they
+   * are due) or marked "reserved" by hand. Agree resends with the answers given so far.
+   */
+  const [ask, setAsk] = useState<{ kind: 'seat' | 'move'; code: 'TABLE_HELD' | 'TABLE_RESERVED'; time: string; minutes: number; accepted: Accepts } | null>(null);
 
   // `tables` is reloaded on every live table event; the parties change exactly then.
   useEffect(() => {
     http.get<{ sessions: Party[] }>(`/merchant/shops/${shopId}/sessions`).then(r => setParties(r.sessions)).catch(() => setParties([]));
   }, [shopId, tables]);
-  useEffect(() => { setTarget(''); setHeld(null); }, [selectedId]);
+  useEffect(() => { setTarget(''); setAsk(null); }, [selectedId]);
 
   if (!tables || !board.length) return null;
   const floors = [...tables.floors].filter(f => board.some(b => b.floor_id === f.id)).sort((a, b) => a.sort - b.sort);
@@ -83,21 +88,33 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
     }
   };
   const base = `/merchant/shops/${shopId}/sessions`;
-  const seat = () => sel && act(
-    () => http.post(base, { table_id: sel.id, guest_count: guests, ...(held?.reason.trim() ? { override_reason: held.reason.trim() } : {}) }),
-    () => onOpenTill?.(sel.id),
-    e => {
-      if (e?.code !== 'TABLE_HELD' || held) return false;
-      setHeld({ time: e?.data?.detail?.time || '', reason: '' });
-      return true;
-    }
+  const asked = (kind: 'seat' | 'move', accepted: Accepts) => (e: any) => {
+    if (e?.code !== 'TABLE_HELD' && e?.code !== 'TABLE_RESERVED') return false;
+    setAsk({ kind, code: e.code, time: e?.data?.detail?.time || '', minutes: Number(e?.data?.detail?.minutes) || 0, accepted });
+    return true;
+  };
+  const flags = (a: Accepts) => ({ ...(a.reserved ? { accept_reserved: true } : {}), ...(a.held ? { accept_held: true } : {}) });
+  const seat = (a: Accepts = {}) => sel && act(
+    () => http.post(base, { table_id: sel.id, guest_count: guests, ...flags(a) }),
+    () => { setAsk(null); onOpenTill?.(sel.id); },
+    asked('seat', a)
   );
-  const move = () => party && sel && act(() => http.post(`${base}/${party.id}/move`, { from_table_id: sel.id, to_table_id: target }));
+  const move = (a: Accepts = {}) => party && sel && act(
+    () => http.post(`${base}/${party.id}/move`, { from_table_id: sel.id, to_table_id: target, ...flags(a) }),
+    () => setAsk(null),
+    asked('move', a)
+  );
+  const agree = () => {
+    if (!ask) return;
+    const a = { ...ask.accepted, [ask.code === 'TABLE_RESERVED' ? 'reserved' : 'held']: true };
+    if (ask.kind === 'seat') seat(a); else move(a);
+  };
   const merge = () => party && act(() => http.post(`${base}/${party.id}/merge`, { session_id: partyAt(target)?.id }));
   const leave = () => party && act(() => http.post(`${base}/${party.id}/close`, {}));
+  const free = () => sel && act(() => shopApi.setTableStatus(shopId, sel.id, 'available'));
   const lock = () => sel && act(() => shopApi.setTableStatus(shopId, sel.id, sel.operational_status === 'locked' ? 'available' : 'locked'));
 
-  const freeTables = board.filter(b => b.operational_status === 'available' && !partyAt(b.id));
+  const freeTables = board.filter(b => (b.operational_status === 'available' || b.operational_status === 'reserved') && !partyAt(b.id));
   const otherParties = board.filter(b => { const p = partyAt(b.id); return p && p.id !== party?.id; });
   const btn = 'w-full text-xs font-bold py-2 rounded-lg min-h-[40px] disabled:opacity-40';
 
@@ -178,28 +195,37 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
                   {freeTables.length > 0 && <optgroup label={t('shop.board.moveTo')}>{freeTables.map(b => <option key={b.id} value={b.id}>{b.code}</option>)}</optgroup>}
                   {otherParties.length > 0 && <optgroup label={t('shop.board.mergeWith')}>{otherParties.map(b => <option key={b.id} value={b.id}>{b.code}</option>)}</optgroup>}
                 </select>
-                <button onClick={move} disabled={busy || !freeTables.some(b => b.id === target)} className={`${btn} px-3 bg-gray-100`}>{t('shop.board.move')}</button>
+                <button onClick={() => move()} disabled={busy || !freeTables.some(b => b.id === target)} className={`${btn} px-3 bg-gray-100`}>{t('shop.board.move')}</button>
                 <button onClick={merge} disabled={busy || !otherParties.some(b => b.id === target)} className={`${btn} px-3 bg-gray-100`}>{t('shop.board.merge')}</button>
               </div>
               <button onClick={leave} disabled={busy} className={`${btn} border border-gray-200`}>{t('shop.board.leave')}</button>
             </>
+          ) : sel.operational_status === 'occupied' ? (
+            // Marked occupied without a party (by hand, or before sessions existed): free it before seating anyone.
+            <button onClick={free} disabled={busy} className={`${btn} border border-gray-200`}>{t('shop.live.tableFreeNow')}</button>
           ) : isToday && sel.operational_status !== 'locked' ? (
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-gray-600">{t('shop.board.guests')}</span>
               <button aria-label="-" onClick={() => setGuests(g => Math.max(1, g - 1))} className="rounded-lg bg-gray-100 p-2"><Minus size={14} /></button>
               <span className="w-6 text-center font-bold" aria-live="polite">{guests}</span>
               <button aria-label="+" onClick={() => setGuests(g => Math.min(99, g + 1))} className="rounded-lg bg-gray-100 p-2"><Plus size={14} /></button>
-              <button onClick={seat} disabled={busy || (!!held && !held.reason.trim())} className={`${btn} flex-1 bg-gray-900 text-white`}>
-                {t(held ? 'shop.board.allowHeld' : 'shop.live.tableWalkIn')}
+              <button onClick={() => seat()} disabled={busy} className={`${btn} flex-1 bg-gray-900 text-white`}>
+                {t('shop.live.tableWalkIn')}
               </button>
             </div>
           ) : null}
-          {held && !party && (
-            <label className="block text-[11px] text-amber-800">
-              {tf('shop.error.TABLE_HELD', { time: held.time })}
-              <input value={held.reason} onChange={e => setHeld({ ...held, reason: e.target.value })} maxLength={300}
-                placeholder={t('shop.board.heldReason')} className="mt-1 w-full rounded-lg border border-amber-300 px-2 min-h-[40px] text-xs" />
-            </label>
+          {ask && (
+            <div role="alertdialog" className="rounded-lg border border-amber-300 bg-amber-50 p-2 space-y-2">
+              <p className="text-[11px] font-bold text-amber-800">
+                {ask.code === 'TABLE_RESERVED'
+                  ? t('shop.error.TABLE_RESERVED')
+                  : tf(ask.minutes >= 0 ? 'shop.board.heldConfirm' : 'shop.board.heldConfirmLate', { time: ask.time, minutes: Math.abs(ask.minutes) })}
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button onClick={agree} disabled={busy} className={`${btn} bg-gray-900 text-white`}>{t('shop.board.agree')}</button>
+                <button onClick={() => setAsk(null)} disabled={busy} className={`${btn} border border-gray-200`}>{t('shop.board.keepTable')}</button>
+              </div>
+            </div>
           )}
         </section>
       )}

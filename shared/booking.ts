@@ -284,6 +284,14 @@ export interface BookingDTO {
   no_show_at?: string;
   /** Set when the shop confirms a no-show the sweeper recorded. Only then does it count against the guest. */
   no_show_confirmed_at?: string;
+  /**
+   * The shop's last change of this booking's table, and the guest's answer to it. The change
+   * takes effect at once (the shop does not wait); a guest who answers "declined" leaves a mark
+   * on the shop's record and may then cancel without a credit penalty.
+   */
+  table_change?: TableChange;
+  /** The guest's own edit (table/party, pre-order), waiting for the shop. The time never changes. */
+  change_request?: BookingChangeRequest;
   /** When the "your table is soon" reminder went out, so it is sent exactly once. */
   reminded_at?: string;
   /**
@@ -295,6 +303,34 @@ export interface BookingDTO {
   status_history?: { status: BookingStatus; at: string; by: AccountType | 'system'; note?: string }[];
   created_at: string;
   updated_at?: string;
+}
+
+export const TABLE_CHANGE_REASONS = ['wrong_arrangement', 'guest_request', 'table_unusable', 'other'] as const;
+export type TableChangeReason = (typeof TABLE_CHANGE_REASONS)[number];
+export interface BookingChangeRequest {
+  table_id: string;
+  table_name: string;
+  guests: number;
+  order?: BookingDTO['order'];
+  /** The voucher no longer applies to the new order: it is dropped if the shop accepts. */
+  voucher_dropped?: boolean;
+  discount_amount: number;
+  grand_total: number;
+  status: 'pending' | 'accepted' | 'declined';
+  requested_at: string;
+  answered_at?: string;
+}
+
+export interface TableChange {
+  from: string;
+  from_name: string;
+  to: string;
+  to_name: string;
+  reason: TableChangeReason;
+  note?: string;
+  at: string;
+  response?: 'accepted' | 'declined';
+  responded_at?: string;
 }
 
 /** A bookable table as the booking engine sees it — the registry only, never coordinates. */
