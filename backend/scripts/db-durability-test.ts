@@ -54,6 +54,36 @@ fs.writeFileSync(brokenFile, 'not json');
 check('corrupt, no backup: refuses to start', loadDb(broken) !== 0);
 check('corrupt, no backup: file left untouched', fs.readFileSync(brokenFile, 'utf-8') === 'not json');
 
-for (const d of [empty, broken]) fs.rmSync(d, { recursive: true, force: true });
+// 5. A v11 database (old fixed tables) → v12 floor plans, with a copy kept and no booking rewritten.
+const old = tmp();
+const oldFile = path.join(old, 'database.json');
+const future = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+const legacy = [
+  { id: 't1', x: 20, y: 20, width: 60, height: 60, seats: 2, type: 'round' }, { id: 't3', x: 150, y: 20, width: 120, height: 80, seats: 4, type: 'rect' },
+  { id: 't6', x: 20, y: 240, width: 120, height: 80, seats: 4, type: 'rect' }, { id: 't8', x: 280, y: 260, width: 60, height: 60, seats: 2, type: 'round' }
+].map(t => ({ ...t, shop_id: 's1', uid: `s1:${t.id}`, status: 'empty', photo: 'https://images.unsplash.com/x', operational_status: t.id === 't3' ? 'locked' : 'available' }));
+const v11 = {
+  schema_version: 11, users: [{ id: 'u1', account_type: 'customer', credit: { score: 100 } }], shops: [{ id: 's1', name: 'Quán Cũ', currency_code: 'VND', timezone: 'Asia/Taipei' }, { id: 's2', name: 'Quán Rỗng', currency_code: 'VND', timezone: 'Asia/Taipei' }],
+  tables: legacy, bookings: [{ id: 'BK-OLD1', shop_id: 's1', user_id: 'u1', table_id: 't6', date: future, time: '12:00', guests: 4, status: 'confirmed', payment_tier: 'free' }],
+  orders: [], reviews: [], vouchers: [], favorites: [], staff: [], audit_logs: []
+};
+fs.writeFileSync(oldFile, JSON.stringify(v11));
+check('v11 → v12: starts', loadDb(old) === 0);
+const up = JSON.parse(fs.readFileSync(oldFile, 'utf-8'));
+const plan = up.floor_plans?.s1?.published;
+check('v11 → v12: a copy of the old file is kept', fs.readdirSync(old).some(f => f.startsWith('database.json.pre-v12-')));
+check('v11 → v12: old table rows are gone', up.schema_version === 12 && up.tables === undefined);
+check('v11 → v12: table ids kept, codes readable, floors split', plan?.tables.map((t: any) => t.id + t.code + t.floor_id).join() === 't1T1floor-1,t3T3floor-1,t6T6floor-2,t8T8floor-2');
+check('v11 → v12: pixels become grid cells (10 px = 1)', JSON.stringify(plan?.layouts.find((l: any) => l.table_id === 't3')) === JSON.stringify({ table_id: 't3', x: 15, y: 2, w: 12, h: 8, rotation: 0, shape: 'rect' }));
+check('v11 → v12: the booking still points at a real table', up.bookings[0].table_id === 't6' && plan.tables.some((t: any) => t.id === 't6'));
+check('v11 → v12: stock photos dropped', !JSON.stringify(up).includes('unsplash'));
+check('v11 → v12: a locked table stays locked', up.table_states?.['s1:t3']?.operational_status === 'locked');
+check('v11 → v12: flagged for the shop to review', up.floor_plans.s1.needs_review === true);
+check('v11 → v12: a shop with no tables gets no plan', up.floor_plans.s2 === undefined);
+const once = fs.readFileSync(oldFile, 'utf-8');
+check('v11 → v12: second start changes nothing', loadDb(old) === 0 && fs.readFileSync(oldFile, 'utf-8') === once &&
+  fs.readdirSync(old).filter(f => f.startsWith('database.json.pre-v12-')).length === 1);
+
+for (const d of [empty, broken, old]) fs.rmSync(d, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

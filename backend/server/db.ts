@@ -2,8 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import type { CurrencyCode } from '../../shared/currency';
 import bcrypt from 'bcryptjs';
-import { MOCK_SHOPS, MOCK_MENU, MOCK_TABLES } from '../../shared/data';
-import { CoffeeShop, MenuItem, Table, Review } from '../../shared/types';
+import { MOCK_SHOPS, MOCK_MENU } from '../../shared/data';
+import { CoffeeShop, MenuItem, Review } from '../../shared/types';
+import { DiningTable, FloorPlan, TableShape, emptyFloorPlan, liveTables } from '../../shared/floorPlan';
 import {
   AccountType,
   BookingDTO,
@@ -15,7 +16,7 @@ import {
 import { DEFAULT_TIMEZONE, isValidTimezone, timezoneFromCoords } from '../../shared/timezone';
 import { StoredCredit, initialCredit } from '../../shared/creditScore';
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 export const DEFAULT_SLOT_DURATION_MIN = Number(process.env.BOOKING_SLOT_DURATION_MIN || 120);
 
 export interface UserRole {
@@ -200,14 +201,20 @@ export interface AuditLogEntry {
   after?: Record<string, unknown>;
 }
 
-export interface TableRecord extends Table {
-  /** Globally unique id: `${shop_id}:${code}` */
-  uid: string;
-  shop_id: string;
-  name?: string;
-  current_order_id?: string;
-  operational_status?: TableOperationalStatus;
+/** A shop's floor plan: what bookings read (published) and what the shop is editing (draft). */
+export interface ShopFloorPlan {
+  /** Bumped on every draft save, discard and publish; a save carrying an older one is refused. */
+  version: number;
+  published: FloorPlan;
+  published_at?: string;
+  published_by?: string;
+  draft?: FloorPlan;
+  /** Set when the plan was converted from the old fixed 8 tables; cleared on the shop's first publish. */
+  needs_review?: boolean;
 }
+
+/** A table as booking and operations see it: the registry entry plus its live state. */
+export type TableRecord = DiningTable & { operational_status: TableOperationalStatus };
 
 export interface DatabaseSchema {
   schema_version?: number;
@@ -221,7 +228,10 @@ export interface DatabaseSchema {
     sugarOptions?: string[];
     iceOptions?: string[];
   })[];
-  tables: TableRecord[];
+  /** Keyed by shop id. A shop with no entry has no tables. */
+  floor_plans?: Record<string, ShopFloorPlan>;
+  /** Live table state, apart from the plan so locking a table never touches a draft. Key `shop:table`. */
+  table_states?: Record<string, { operational_status: TableOperationalStatus }>;
   bookings: BookingRecord[];
   orders: OrderRecord[];
   reviews: (Review & { shop_id: string; shop_reply?: string; replied_at?: string })[];
@@ -279,16 +289,49 @@ function readDatabaseFile(file: string): any | null {
 
 export const DEMO_PASSWORD = '123456';
 
-/** The 8-table floor plan used by the customer booking UI (t1..t4 floor 1, t5..t8 floor 2). */
-export function buildDefaultTables(shopId: string): TableRecord[] {
-  return MOCK_TABLES.map((t, idx) => ({
-    ...t,
-    status: 'empty' as const,
-    uid: `${shopId}:${t.id}`,
-    shop_id: shopId,
-    name: `Bàn ${idx + 1} (${t.type === 'round' ? 'Bàn tròn' : t.type === 'sofa' ? 'Ghế sofa' : 'Bàn chữ nhật'})`,
-    operational_status: 'available' as TableOperationalStatus
-  }));
+/**
+ * The fixed 8 tables every shop used to get (pixel geometry, t1..t4 on floor 1, t5..t8 on
+ * floor 2). Frozen here for converting old databases and for the demo seed ONLY — a shop
+ * created today starts with no tables.
+ */
+const LEGACY_TABLES: { id: string; x: number; y: number; width: number; height: number; seats: number; type: TableShape }[] = [
+  { id: 't1', x: 20, y: 20, width: 60, height: 60, seats: 2, type: 'round' },
+  { id: 't2', x: 20, y: 120, width: 60, height: 60, seats: 2, type: 'round' },
+  { id: 't3', x: 150, y: 20, width: 120, height: 80, seats: 4, type: 'rect' },
+  { id: 't4', x: 150, y: 140, width: 120, height: 80, seats: 4, type: 'rect' },
+  { id: 't5', x: 300, y: 20, width: 100, height: 200, seats: 6, type: 'sofa' },
+  { id: 't6', x: 20, y: 240, width: 120, height: 80, seats: 4, type: 'rect' },
+  { id: 't7', x: 180, y: 260, width: 60, height: 60, seats: 2, type: 'round' },
+  { id: 't8', x: 280, y: 260, width: 60, height: 60, seats: 2, type: 'round' }
+];
+/** Old pixel geometry → grid cells. Every old coordinate is a multiple of 10. */
+const LEGACY_PX_PER_CELL = 10;
+
+/**
+ * Converts old per-shop tables into a published plan. Table ids are KEPT (bookings point at
+ * them), the code shown to people is the id upper-cased, photos are dropped (they were stock
+ * photos, not the shop's own).
+ */
+export function legacyFloorPlan(tables: { id: string; x?: number; y?: number; width?: number; height?: number; seats?: number; type?: string }[]): FloorPlan {
+  const plan = emptyFloorPlan();
+  const floorOf = (id: string) => (/^t[5-8]$/.test(id) ? 'floor-2' : 'floor-1');
+  const cell = (n: unknown) => Math.max(0, Math.round(Number(n) / LEGACY_PX_PER_CELL) || 0);
+  for (const [id, name, sort] of [['floor-1', 'Tầng 1', 0], ['floor-2', 'Tầng 2', 1]] as const) {
+    const mine = tables.filter(t => floorOf(t.id) === id);
+    if (!mine.length) continue;
+    plan.floors.push({
+      id, name, sort,
+      grid_cols: Math.max(40, ...mine.map(t => cell(t.x) + Math.max(1, cell(t.width)))),
+      grid_rows: Math.max(32, ...mine.map(t => cell(t.y) + Math.max(1, cell(t.height))))
+    });
+    for (const t of mine) {
+      const seats = Math.max(1, Number(t.seats) || 2);
+      plan.tables.push({ id: t.id, floor_id: id, code: t.id.toUpperCase(), seats_min: 1, seats_max: seats, zone_tags: [], bookable_online: true, status: 'active' });
+      const shape = (['round', 'rect', 'sofa'] as string[]).includes(String(t.type)) ? (t.type as TableShape) : 'rect';
+      plan.layouts.push({ table_id: t.id, x: cell(t.x), y: cell(t.y), w: Math.max(1, cell(t.width)), h: Math.max(1, cell(t.height)), rotation: 0, shape });
+    }
+  }
+  return plan;
 }
 
 // Default initial seed data
@@ -383,7 +426,11 @@ function createInitialSeed(): DatabaseSchema {
   // Menus are created by each shop in the shop app — nothing is pre-filled.
   const products: DatabaseSchema['products'] = [];
 
-  const tables: TableRecord[] = shops.flatMap(shop => buildDefaultTables(shop.id));
+  // Demo seed only (a database that does not exist yet): the demo shops get the old 8 tables
+  // so the public demo can be booked. Real shops are created through createShop, with none.
+  const floor_plans: Record<string, ShopFloorPlan> = Object.fromEntries(
+    shops.map(shop => [shop.id, { version: 1, published: legacyFloorPlan(LEGACY_TABLES), published_at: now }])
+  );
 
   const bookings: BookingRecord[] = [];
 
@@ -487,7 +534,8 @@ function createInitialSeed(): DatabaseSchema {
     users,
     shops,
     products,
-    tables,
+    floor_plans,
+    table_states: {},
     bookings,
     orders,
     reviews,
@@ -531,6 +579,10 @@ class DatabaseManager {
         const aside = `${DB_FILE}.corrupt-${Date.now()}`;
         fs.renameSync(DB_FILE, aside);
         console.error(`[db] ${DB_FILE} is unreadable — moved it to ${aside} and loaded ${DB_BACKUP}`);
+      }
+      if ((parsed.schema_version || 1) < SCHEMA_VERSION) {
+        // Kept until someone deletes it: the way back if a migration turns out wrong.
+        fs.copyFileSync(file, `${DB_FILE}.pre-v${SCHEMA_VERSION}-${Date.now()}`);
       }
       const migrated = migrateDatabase(parsed);
       if (migrated.changed || file === DB_BACKUP) this.saveDatabase(migrated.db);
@@ -637,26 +689,43 @@ class DatabaseManager {
   }
 
   // Table methods
-  public getTablesByShopId(shopId: string): TableRecord[] {
-    return this.db.tables.filter(t => t.shop_id === shopId);
+  // Floor plan repository: the only code that knows how plans and table state are stored.
+
+  public getFloorPlan(shopId: string): ShopFloorPlan | undefined {
+    return this.db.floor_plans?.[shopId];
   }
 
-  public getTable(shopId: string, code: string): TableRecord | undefined {
-    return this.db.tables.find(t => t.shop_id === shopId && t.id === code);
-  }
-
-  public updateTable(shopId: string, code: string, updates: Partial<TableRecord>): TableRecord | null {
-    const idx = this.db.tables.findIndex(t => t.shop_id === shopId && t.id === code);
-    if (idx === -1) return null;
-    this.db.tables[idx] = { ...this.db.tables[idx], ...updates };
+  public saveFloorPlan(shopId: string, plan: ShopFloorPlan) {
+    (this.db.floor_plans ||= {})[shopId] = plan;
     this.saveDatabase();
-    return this.db.tables[idx];
+  }
+
+  private withState(shopId: string, t: DiningTable): TableRecord {
+    return { ...t, operational_status: this.db.table_states?.[`${shopId}:${t.id}`]?.operational_status || 'available' };
+  }
+
+  /** Tables a guest can be seated at: active, on a floor that is not archived, in the PUBLISHED plan. */
+  public getTablesByShopId(shopId: string): TableRecord[] {
+    const plan = this.getFloorPlan(shopId);
+    return plan ? liveTables(plan.published).map(t => this.withState(shopId, t)) : [];
+  }
+
+  /** Any published table, archived ones included — old bookings still point at them. */
+  public getTable(shopId: string, tableId: string): TableRecord | undefined {
+    const t = this.getFloorPlan(shopId)?.published.tables.find(x => x.id === tableId);
+    return t && this.withState(shopId, t);
+  }
+
+  public updateTable(shopId: string, tableId: string, updates: { operational_status: TableOperationalStatus }): TableRecord | null {
+    if (!this.getTable(shopId, tableId)) return null;
+    (this.db.table_states ||= {})[`${shopId}:${tableId}`] = { operational_status: updates.operational_status };
+    this.saveDatabase();
+    return this.getTable(shopId, tableId)!;
   }
 
   // Shop creation (shop app registration)
   public createShop(shop: CoffeeShop): CoffeeShop {
-    this.db.shops.unshift(shop);
-    this.db.tables.push(...buildDefaultTables(shop.id));
+    this.db.shops.unshift(shop); // no tables: the shop draws its own floor plan
     this.saveDatabase();
     return shop;
   }
@@ -912,8 +981,31 @@ export function migrateDatabase(data: any): { db: DatabaseSchema; changed: boole
   // v11: till staff with PINs, and the shop-side audit log.
   data.staff = data.staff || [];
   data.audit_logs = data.audit_logs || [];
+  // v12: floor plans. The old per-shop table rows become each shop's published plan (ids kept,
+  // so no booking is rewritten); their live state moves to table_states.
+  if (from < 12) migrateTablesToFloorPlans(data);
   data.schema_version = SCHEMA_VERSION;
   return { db: data as DatabaseSchema, changed: true };
+}
+
+function migrateTablesToFloorPlans(data: any) {
+  data.floor_plans = data.floor_plans || {};
+  data.table_states = data.table_states || {};
+  const rows: any[] = Array.isArray(data.tables) ? data.tables : [];
+  for (const shopId of new Set(rows.map(t => String(t.shop_id)))) {
+    if (data.floor_plans[shopId]) continue;
+    const mine = rows.filter(t => String(t.shop_id) === shopId);
+    data.floor_plans[shopId] = { version: 1, published: legacyFloorPlan(mine), published_at: new Date().toISOString(), needs_review: true };
+    for (const t of mine) {
+      if (t.operational_status && t.operational_status !== 'available') {
+        data.table_states[`${shopId}:${t.id}`] = { operational_status: t.operational_status };
+      }
+    }
+  }
+  const orphans = (data.bookings || []).filter((b: any) =>
+    b.table_id && !data.floor_plans[b.shop_id]?.published.tables.some((t: any) => t.id === b.table_id));
+  if (orphans.length) console.warn(`[db] v12: ${orphans.length} booking(s) point at a table that does not exist:`, orphans.map((b: any) => b.id).join(', '));
+  delete data.tables;
 }
 
 function migrateV1toV2(data: any) {
@@ -941,8 +1033,8 @@ function migrateV1toV2(data: any) {
     bookingSettings: s.bookingSettings || { autoConfirm: false, slotDurationMin: DEFAULT_SLOT_DURATION_MIN, acceptingBookings: true }
   }));
 
-  // v1 had one global table list reused by every shop; give every shop its own floor plan.
-  data.tables = data.shops.flatMap((s: any) => buildDefaultTables(s.id));
+  // v1 had one global table list reused by every shop; give every shop its own copy (v12 converts it).
+  data.tables = data.shops.flatMap((s: any) => LEGACY_TABLES.map(t => ({ ...t, shop_id: s.id })));
 
   const toIso = (d: string) => {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d || '');

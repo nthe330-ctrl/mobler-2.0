@@ -18,6 +18,7 @@
  *
  *   npm run test:currency
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -100,6 +101,7 @@ async function main() {
     check('shop registers', shopReg.status === 201, shopReg.data);
     const shopId = shopReg.data.shop.id;
     const shopToken = shopReg.data.token;
+    await publishTestFloorPlan(call, shopId, shopToken);
     check('a new shop already names its currency', shopReg.data.shop.currency_code === 'VND', shopReg.data.shop.currency_code);
 
     const other = await call('POST', '/shop/auth/register', {

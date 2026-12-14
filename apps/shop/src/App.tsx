@@ -10,6 +10,7 @@ import ReviewsManagerView from './components/dashboard/ReviewsManagerView';
 import LiveBookingsView from './views/LiveBookingsView';
 import PosView from './components/dashboard/PosView';
 import StaffView from './components/dashboard/StaffView';
+import FloorPlanEditor from './components/dashboard/FloorPlanEditor';
 import ShopProfileView from './views/ShopProfileView';
 import ShopAuthScreen from './views/ShopAuthScreen';
 import { useShopI18n } from './i18n/useShopI18n';
@@ -19,6 +20,8 @@ export default function App() {
   const { user, shops, activeShop, isLoading, setActiveShopId, logout } = useShopAuth();
   const { t } = useShopI18n();
   const [view, setView] = useState<DashboardView>('bookings');
+  /** Table a walk-in was just seated at, so the till opens on it. */
+  const [posTable, setPosTable] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
 
   // Show pending requests in the browser tab so staff notice them from another tab.
@@ -49,9 +52,16 @@ export default function App() {
   const content = () => {
     switch (view) {
       case 'bookings':
-        return <LiveBookingsView key={activeShop.id} shop={activeShop} onPendingCountChange={setPendingCount} />;
+        return (
+          <LiveBookingsView
+            key={activeShop.id}
+            shop={activeShop}
+            onPendingCountChange={setPendingCount}
+            onOpenTill={tableId => { setPosTable(tableId); setView('pos'); }}
+          />
+        );
       case 'pos':
-        return <PosView key={activeShop.id} />;
+        return <PosView key={`${activeShop.id}:${posTable}`} initialTableId={posTable} />;
       case 'overview':
         return <OverviewView onNavigate={setView} />;
       case 'menu':
@@ -64,6 +74,8 @@ export default function App() {
         return <CustomerInsightsView />;
       case 'reviews':
         return <ReviewsManagerView />;
+      case 'floorplan':
+        return <FloorPlanEditor key={activeShop.id} />;
       case 'staff':
         return <StaffView key={activeShop.id} />;
       case 'profile':

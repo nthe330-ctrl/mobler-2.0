@@ -15,6 +15,7 @@
  *
  *   npm run test:nudge
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import { spawn, ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -119,6 +120,9 @@ async function main() {
     check('shop registers', shopReg.status === 201, shopReg.data);
     const shopId = shopReg.data.shop.id;
     const shopToken = shopReg.data.token;
+    await publishTestFloorPlan(call, shopId, shopToken);
+    // A new shop gets its own zone from its location, which beats SHOP_TIMEZONE: pin it too.
+    await call('PUT', `/merchant/shops/${shopId}`, { timezone: SHOP_TZ }, shopToken);
 
     // A second shop, to prove one shop cannot reach another's bookings.
     const other = await call('POST', '/shop/auth/register', {

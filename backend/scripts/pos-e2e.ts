@@ -77,6 +77,13 @@ try {
   check('walk-ins are not counted as customers', a.data.metrics?.totalCustomers === 0, a.data.metrics);
   const cust = await call('GET', `/merchant/shops/${shopId}/customers`, undefined, S);
   check('walk-ins absent from customer list', cust.data.customers?.length === 0, cust.data);
+  check('walk-ins kept as one aggregate, no points or tier',
+    cust.data.walkIn?.orders === 2 && cust.data.walkIn?.totalSpent === 155000 && !('points' in cust.data.walkIn), cust.data.walkIn);
+  const ins = (await call('GET', `/merchant/shops/${shopId}/insights`, undefined, S)).data;
+  check('statistics count walk-in orders and revenue',
+    ins.series.reduce((s: number, d: any) => s + d.walkInOrders, 0) === 2 && ins.series.reduce((s: number, d: any) => s + d.walkInRevenue, 0) === 155000);
+  const promo = await call('POST', url, { items: [{ product_id: 'cake', quantity: 1 }], voucher_code: 'ANYCODE', discount: 25000 }, S);
+  check('walk-in sale ignores vouchers and discounts', promo.data.order?.discount === 0 && promo.data.order?.total === 25000, promo.data.order);
 
   // A paid sale is final: no status edit may erase revenue (refunds will be their own record).
   const st = (id: string, body: any) => call('PUT', `/merchant/orders/${id}/status`, body, S);

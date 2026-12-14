@@ -18,6 +18,8 @@ export default function AnalyticsView() {
   const periodRevenue = data.series.reduce((s, d) => s + d.revenue, 0);
   const periodBookings = data.series.reduce((s, d) => s + d.bookings, 0);
   const periodGuests = data.series.reduce((s, d) => s + d.guests, 0);
+  const periodWalkIns = data.series.reduce((s, d) => s + d.walkInOrders, 0);
+  const periodWalkInRevenue = data.series.reduce((s, d) => s + d.walkInRevenue, 0);
   const maxRev = Math.max(1, ...data.series.map(s => s.revenue));
   const maxHour = Math.max(1, ...data.hours.map(h => h.bookings));
   const empty = periodRevenue === 0 && periodBookings === 0;
@@ -40,11 +42,12 @@ export default function AnalyticsView() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Stat label={tf('shop.ana.revenueFor', { days })} value={money(periodRevenue)} />
         <Stat label={tr('shop.ana.bookings')} value={num(periodBookings)} />
         <Stat label={tr('shop.ana.guests')} value={num(periodGuests)} />
         <Stat label={tr('shop.ana.cancelRate')} value={t.bookings ? `${Math.round((t.cancelledBookings / t.bookings) * 100)}%` : '—'} />
+        <Stat label={tf('shop.ana.walkIns', { count: num(periodWalkIns) })} value={money(periodWalkInRevenue)} />
       </div>
 
       {bookingsWithoutRevenue && (

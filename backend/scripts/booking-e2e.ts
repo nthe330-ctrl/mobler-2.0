@@ -4,6 +4,7 @@
  *
  * Starts its own server on a throwaway data directory:  npm run test:booking
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -121,6 +122,7 @@ async function main() {
     check('shop registers (same phone as a customer is allowed)', shopReg.status === 201 && shopReg.data.user.account_type === 'shop', shopReg.data);
     const shopId = shopReg.data.shop?.id;
     const shopToken = shopReg.data.token;
+    await publishTestFloorPlan(call, shopId, shopToken);
 
     const shopList = await call('GET', '/shops');
     check('new shop is visible to the customer app', shopList.data.shops.some((s: any) => s.id === shopId && s.isPartner));

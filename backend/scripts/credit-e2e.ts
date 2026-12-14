@@ -7,6 +7,7 @@
  * the CREDIT_SCORE_ENFORCE flag, prepaid bookings untouched, discovery points untouched,
  * and the score never reaching the customer. Runs against a throwaway data directory.
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -83,6 +84,7 @@ try {
   console.log('\nServer');
   const shop = await call('POST', '/shop/auth/register', { owner_name: 'Chủ', phone: '0905000091', email: 'cr@shop.vn', password: 'shoppass', shop: { name: 'Quán Tín Nhiệm', address: '12 Lê Lợi, Quận 1, TP.HCM' } });
   const S = shop.data.token, shopId = shop.data.shop.id;
+  await publishTestFloorPlan(call, shopId, S);
   let n = 0;
   const newGuest = async () => {
     n++;

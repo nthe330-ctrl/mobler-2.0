@@ -1,4 +1,4 @@
-import { CoffeeShop, Table, MenuItem, Amenity, ShopStyle, SpecialModel } from './types';
+import { CoffeeShop, MenuItem, Amenity, ShopStyle, SpecialModel } from './types';
 
 export interface AmenityInfo {
   id: Amenity;
@@ -1119,16 +1119,5 @@ export const MOCK_SHOPS: CoffeeShop[] = [
     },
     reviews: [],
   }
-];
-
-export const MOCK_TABLES: Table[] = [
-  { id: 't1', x: 20, y: 20, width: 60, height: 60, seats: 2, type: 'round', status: 'empty', photo: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&q=80&w=400' },
-  { id: 't2', x: 20, y: 120, width: 60, height: 60, seats: 2, type: 'round', status: 'full', photo: 'https://images.unsplash.com/photo-1497935586351-b67a49e012bf?auto=format&fit=crop&q=80&w=400' },
-  { id: 't3', x: 150, y: 20, width: 120, height: 80, seats: 4, type: 'rect', status: 'empty', photo: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&q=80&w=400' },
-  { id: 't4', x: 150, y: 140, width: 120, height: 80, seats: 4, type: 'rect', status: 'empty', photo: 'https://images.unsplash.com/photo-1559925393-8be0ec4767c8?auto=format&fit=crop&q=80&w=400' },
-  { id: 't5', x: 300, y: 20, width: 100, height: 200, seats: 6, type: 'sofa', status: 'full', photo: 'https://images.unsplash.com/photo-1508424757105-b6d5ad9329d0?auto=format&fit=crop&q=80&w=400' },
-  { id: 't6', x: 20, y: 240, width: 120, height: 80, seats: 4, type: 'rect', status: 'empty', photo: 'https://images.unsplash.com/photo-1445116572660-236099ec97a0?auto=format&fit=crop&q=80&w=400' },
-  { id: 't7', x: 180, y: 260, width: 60, height: 60, seats: 2, type: 'round', status: 'empty', photo: 'https://images.unsplash.com/photo-1495474472201-35011f0f3656?auto=format&fit=crop&q=80&w=400' },
-  { id: 't8', x: 280, y: 260, width: 60, height: 60, seats: 2, type: 'round', status: 'empty', photo: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&q=80&w=400' },
 ];
 

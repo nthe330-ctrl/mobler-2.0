@@ -25,8 +25,8 @@ import {
   Loader2
 } from 'lucide-react';
 import { ViewState, AppliedVoucherInfo } from '../App';
-import { MOCK_SHOPS, MOCK_TABLES } from '@shared/data';
-import { Table, MenuItem, CoffeeShop } from '@shared/types';
+import { MOCK_SHOPS } from '@shared/data';
+import { MenuItem, CoffeeShop } from '@shared/types';
 import { useTheme } from '@shared/context/ThemeContext';
 import { useLanguage } from '@shared/context/LanguageContext';
 import { LanguageControlButton } from './LanguageSelectorModal';
@@ -36,12 +36,12 @@ import { isWithinOpeningHours, isPastTime, formatOpenWindow } from '@shared/open
 import { formatMoney } from '@shared/currency';
 import { menuOptionLabel, SEEDED_DEFAULTS, isFoodCategory, isBogoEligibleItem } from '@shared/menuOptions';
 import { fillTemplate } from '@shared/locale';
-import InteractiveFloorPlan from './booking/InteractiveFloorPlan';
+import TablePicker from './booking/TablePicker';
 import { useAuth } from '../context/AuthContext';
 import { api, http } from '../services/api';
 import { RealtimeStatus } from '@shared/api/realtime';
 import { subscribeRealtime } from '@shared/api/realtimeHub';
-import { AvailabilityResponse, isTableFree, toIsoDate } from '@shared/booking';
+import { AvailabilityResponse, AvailabilityTable, isTableFree, toIsoDate } from '@shared/booking';
 
 interface Props {
   id: string;
@@ -233,7 +233,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   const shop = rawShop ? translateShop(rawShop) : undefined;
   const [selectedDate, setSelectedDate] = useState('Today');
   const [selectedTime, setSelectedTime] = useState(TIME_SLOTS[2]);
-  const [selectedTable, setSelectedTable] = useState<Table | null>(null);
+  const [selectedTable, setSelectedTable] = useState<AvailabilityTable | null>(null);
   
   /*
    * Mỗi trang hỏi đúng một câu: ngày, rồi giờ, rồi bàn.
@@ -384,7 +384,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
   useEffect(() => {
     if (!availability || !selectedTable || availability.date !== isoDate) return;
     if (!isTableFree(availability, selectedTable.id, selectedTime)) {
-      setLiveNotice(fillTemplate(t('booking.tableTakenNotice', 'Bàn {table} vừa được đặt hoặc khóa lúc {time}. Vui lòng chọn bàn hoặc giờ khác.'), { table: `T0${selectedTable.id.replace('t', '')}`, time: selectedTime }));
+      setLiveNotice(fillTemplate(t('booking.tableTakenNotice', 'Bàn {table} vừa được đặt hoặc khóa lúc {time}. Vui lòng chọn bàn hoặc giờ khác.'), { table: `${selectedTable.code}`, time: selectedTime }));
     } else {
       setLiveNotice(null);
     }
@@ -411,7 +411,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
         shop_id: shop.id,
         date: isoDate,
         time: selectedTime,
-        guests: selectedTable?.seats || 2,
+        guests: selectedTable?.seats_max || 2,
         table_id: selectedTable?.id,
         note: bookingNote || undefined,
         order: cartItems.length > 0 ? {
@@ -1053,13 +1053,11 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
               </button>
             </div>
 
-            <InteractiveFloorPlan
-              tables={MOCK_TABLES}
-              selectedTable={selectedTable}
-              onSelectTable={(table) => setSelectedTable(table)}
-              selectedDate={formatDateDisplay(selectedDate)}
-              selectedTime={selectedTime}
-              isTableAvailable={isTableAvailable}
+            <TablePicker
+              availability={availability}
+              selectedId={selectedTable?.id}
+              onSelect={setSelectedTable}
+              isAvailable={id => isTableAvailable(id, selectedDate, selectedTime)}
               isLight={isLight}
             />
 
@@ -1081,7 +1079,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                         : isLight ? 'text-[#800020]' : 'text-[#D4AF37]'
                     }`}>
                       {!isAvailable ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-                      {t('booking.tableSelectedPrefix', 'Bàn đã chọn')} (T0{selectedTable.id.replace('t', '')})
+                      {t('booking.tableSelectedPrefix', 'Bàn đã chọn')} ({selectedTable.code})
                     </h3>
                     <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
                       !isAvailable
@@ -1092,18 +1090,17 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                     </span>
                   </div>
                   <div className="flex gap-3">
-                    <img src={selectedTable.photo} alt="Table view" className="w-20 h-20 rounded-xl object-cover border border-red-200" />
+                    {selectedTable.photo_url && <img src={selectedTable.photo_url} alt="" className="w-20 h-20 rounded-xl object-cover border border-red-200" />}
                     <div className="flex-1">
                       <p className={`font-bold text-xs mb-1.5 ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
-                        {selectedTable.seats} {t('booking.seats', 'Chỗ ngồi')} • {selectedTable.type === 'sofa' ? t('booking.sofaComfort', 'Khu vực Sofa êm ái') : t('booking.seatsStandard', 'Bàn tiêu chuẩn')}
+                        {selectedTable.seats_min === selectedTable.seats_max ? selectedTable.seats_max : `${selectedTable.seats_min}–${selectedTable.seats_max}`} {t('booking.seats', 'Chỗ ngồi')}
                       </p>
                       <div className="flex flex-wrap gap-1.5 mb-2">
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-900 border border-red-200">
-                          {t('booking.quietCorner', 'Góc yên tĩnh')}
-                        </span>
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-900 border border-red-200">
-                          {t('booking.nearPowerOutlet', 'Gần ổ cắm điện')}
-                        </span>
+                        {selectedTable.zone_tags.map(z => (
+                          <span key={z} className="text-[9px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-900 border border-red-200">
+                            {t(`booking.zone.${z}`, z)}
+                          </span>
+                        ))}
                       </div>
                       <div className={`px-2.5 py-1 inline-flex text-xs font-bold rounded-lg ${
                         !isAvailable
@@ -1368,7 +1365,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">{t('booking.tableLocation', 'Vị trí bàn')}</p>
                   <p className={`font-bold text-sm ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
-                    {selectedTable ? `${t('booking.table', 'Bàn')} T0${selectedTable.id.replace('t', '')} (${selectedTable.seats} ${t('booking.seats', 'chỗ')})` : t('booking.tableDefault', 'Bàn tự chọn')}
+                    {selectedTable ? `${t('booking.table', 'Bàn')} ${selectedTable.code} (${selectedTable.seats_max} ${t('booking.seats', 'chỗ')})` : t('booking.tableDefault', 'Bàn tự chọn')}
                   </p>
                 </div>
                 <div>
@@ -1650,7 +1647,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   {formatCurrency(grandTotal)}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {selectedTable ? `${t('booking.table', 'Bàn')} T0${selectedTable.id.replace('t', '')}` : t('booking.table', 'Bàn')} • {shop.name}
+                  {selectedTable ? `${t('booking.table', 'Bàn')} ${selectedTable.code}` : t('booking.table', 'Bàn')} • {shop.name}
                 </p>
               </div>
 
@@ -2206,7 +2203,7 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                   }`}>
                     <span>
                       {selectedTable
-                        ? `T0${selectedTable.id.replace('t', '')} • ${selectedTime}`
+                        ? `${selectedTable.code} • ${selectedTime}`
                         : `${t('booking.noTableYet', 'Chưa chọn bàn')} • ${selectedTime}`}
                     </span>
                     {selectedTable && !isCurrentTableAvailable && (

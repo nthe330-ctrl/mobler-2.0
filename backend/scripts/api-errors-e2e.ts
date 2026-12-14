@@ -19,6 +19,7 @@
  *
  *   npm run test:api-errors
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -173,6 +174,8 @@ async function main() {
       () => call('PUT', '/merchant/bookings/bk-nope/status', { status: 'confirmed' }, token));
 
     // A real booking, so the status rules can be exercised rather than simulated.
+    check('a new shop starts with no tables', (await call('GET', `/merchant/shops/${shopId}/tables`, undefined, token)).data?.tables?.length === 0);
+    await publishTestFloorPlan(call, shopId, token);
     const avail = await call('GET', `/merchant/shops/${shopId}/tables`, undefined, token);
     const tableCode: string | undefined = avail.data?.tables?.[0]?.id;
     check('the new shop has a table to book', !!tableCode, avail.data?.tables?.length);

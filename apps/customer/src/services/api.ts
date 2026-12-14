@@ -1,4 +1,5 @@
-import { CoffeeShop, Review, MenuItem, Table } from '@shared/types';
+import { CoffeeShop, Review, MenuItem } from '@shared/types';
+import type { DiningTable } from '@shared/floorPlan';
 import { HttpClient } from '@shared/api/http';
 import { AvailabilityResponse, BookingDTO } from '@shared/booking';
 import { LocalitySearchResponse } from '@shared/locality';
@@ -145,7 +146,7 @@ class ApiService {
     return this.request<{
       shop: CoffeeShop;
       products: MenuItem[];
-      tables: Table[];
+      tables: DiningTable[];
       reviews: Review[];
       vouchers: VoucherData[];
       isFavorite: boolean;

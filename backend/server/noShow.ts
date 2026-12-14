@@ -53,8 +53,7 @@ export function minutesPastHold(booking: BookingRecord, clock: ShopClock = clock
 function releaseTable(booking: BookingRecord): void {
   if (!booking.table_id) return;
   const table = db.updateTable(booking.shop_id, booking.table_id, {
-    operational_status: 'available',
-    status: 'empty'
+    operational_status: 'available'
   });
   if (table) publish([topics.shop(booking.shop_id)], 'table', { action: 'updated', table });
 }

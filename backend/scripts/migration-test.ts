@@ -13,7 +13,14 @@
  *   2. it never overwrites a value that is already there — a merchant's own setting, or a
  *      field a newer client wrote, must survive an upgrade.
  */
-import { migrateDatabase, SCHEMA_VERSION } from '../server/db';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// Importing db.ts opens a database. Point it at a throwaway folder: left at the default it
+// opened backend/data — the developer's real data — and migrated it on every test run.
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mobler-migration-'));
+const { migrateDatabase, SCHEMA_VERSION } = await import('../server/db');
 
 let passed = 0;
 let failed = 0;

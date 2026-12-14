@@ -26,7 +26,8 @@ const PERMISSIONS: Record<string, StaffRole[]> = {
   'order.create': ['manager', 'cashier', 'server'],
   'order.progress': ['manager', 'cashier', 'server', 'kitchen'],
   'order.pay': ['manager', 'cashier'],
-  'order.cancel': ['manager']
+  'order.cancel': ['manager'],
+  'floorplan.edit': ['manager']
 };
 export type StaffAction = keyof typeof PERMISSIONS;
 

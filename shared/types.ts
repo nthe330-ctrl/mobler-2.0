@@ -269,14 +269,3 @@ export interface CoffeeShop {
   };
 }
 
-export interface Table {
-  id: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  seats: number;
-  type: 'round' | 'rect' | 'sofa';
-  status: 'empty' | 'full';
-  photo: string;
-}

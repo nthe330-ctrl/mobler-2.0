@@ -296,12 +296,16 @@ export interface BookingDTO {
   updated_at?: string;
 }
 
+/** A bookable table as the booking engine sees it — the registry only, never coordinates. */
 export interface AvailabilityTable {
-  id: string;            // table code inside the shop, e.g. "t1"
-  name: string;
-  seats: number;
-  type: 'round' | 'rect' | 'sofa';
-  photo: string;
+  id: string;            // stable id bookings point at
+  code: string;          // what people read, e.g. "A1"
+  floor_id: string;
+  seats_min: number;
+  seats_max: number;
+  zone_tags: string[];
+  bookable_online: boolean;
+  photo_url?: string;
   operational_status: TableOperationalStatus;
 }
 
@@ -312,6 +316,7 @@ export interface AvailabilityResponse {
   /** "today" and "now" in the shop's timezone, so clients can grey out past slots. */
   shop_today: string;
   shop_now: string;
+  floors: { id: string; name: string; sort: number }[];
   tables: AvailabilityTable[];
   /** Active bookings for the day — no personal data, only what is needed to compute availability. */
   reservations: { table_id: string; time: string }[];
@@ -359,7 +364,7 @@ export function isTableFree(
 ): boolean {
   const table = availability.tables.find(t => t.id === tableId);
   if (!table) return false;
-  if (table.operational_status === 'locked') return false;
+  if (table.operational_status === 'locked' || !table.bookable_online) return false;
   const isToday = availability.date === availability.shop_today;
   if (isToday) {
     // Past slots cannot be booked. Same rule, one definition — see isSlotInPast.

@@ -33,6 +33,7 @@
  *     adding one `await` inside that window breaks it with no type error, no crash, and no
  *     other failing test. This case is the alarm for that.
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -96,6 +97,7 @@ async function main() {
     });
     const S = shop.data.token;
     const shopId = shop.data.shop.id;
+    await publishTestFloorPlan(call, shopId, S);
     const admin = await call('POST', '/admin/auth/login', { identifier: '0999999999', password: '123456' });
     const ADM = admin.data.token;
     check('accounts ready', cust.status === 201 && shop.status === 201 && admin.status === 200, { cust: cust.status, shop: shop.status, admin: admin.status });

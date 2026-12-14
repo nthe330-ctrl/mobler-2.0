@@ -19,7 +19,7 @@ export interface Insights {
     menuItems: number;
     activeVouchers: number;
   };
-  series: { date: string; revenue: number; bookings: number; guests: number; orders: number }[];
+  series: { date: string; revenue: number; bookings: number; guests: number; orders: number; walkInOrders: number; walkInRevenue: number }[];
   topItems: { name: string; quantity: number; revenue: number }[];
   hours: { hour: number; bookings: number }[];
   recentBookings: any[];

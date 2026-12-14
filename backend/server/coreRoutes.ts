@@ -18,6 +18,7 @@ import { publish, topics, issueTicket, streamHandler, realtimeStats } from './re
 import { storage, isOwnUploadUrl } from './storage';
 import { consumeShopVoucher, isSafeImage, publicMenu, registerShopDataRoutes, shopVouchersAsRecords } from './shopData';
 import { audit, registerStaffRoutes, staffAllowed } from './staff';
+import { hasBookableTable, registerFloorPlanRoutes } from './floorPlan';
 import { DEFAULT_CURRENCY, isCurrencyCode, toCurrencyCode } from '../../shared/currency';
 import type { ShopErrorCode } from '../../shared/apiErrors';
 import { getUserAchievements, syncUserAchievements, getShopLoyalty, expireAndListWalletVouchers, PersonalVoucher } from './achievements';
@@ -25,6 +26,7 @@ import { getUserRank } from './ranks';
 import { ACHIEVEMENTS } from '../../shared/achievements';
 import { sanitizeOrderItem } from '../../shared/orderItem';
 import { CoffeeShop } from '../../shared/types';
+import { fitsParty } from '../../shared/floorPlan';
 import { segmentOfCustomer, voucherTargetsSegment } from '../../shared/customerSegment';
 import { composeAddress, geocodeShopAddress, resolveDivisions } from './geo';
 import {
@@ -84,13 +86,19 @@ function buildAvailability(shop: CoffeeShop, date: string): AvailabilityResponse
     slot_duration_min: slotDuration(shop),
     shop_today: clock.today,
     shop_now: clock.now,
+    floors: (db.getFloorPlan(shop.id)?.published.floors || [])
+      .filter(f => !f.archived_at)
+      .map(f => ({ id: f.id, name: f.name, sort: f.sort })),
     tables: db.getTablesByShopId(shop.id).map(t => ({
       id: t.id,
-      name: t.name || t.id,
-      seats: t.seats,
-      type: t.type,
-      photo: t.photo,
-      operational_status: t.operational_status || 'available'
+      code: t.code,
+      floor_id: t.floor_id,
+      seats_min: t.seats_min,
+      seats_max: t.seats_max,
+      zone_tags: t.zone_tags,
+      bookable_online: t.bookable_online,
+      ...(t.photo_url ? { photo_url: t.photo_url } : {}),
+      operational_status: t.operational_status
     })),
     reservations: db
       .getActiveReservations(shop.id, date)
@@ -134,8 +142,7 @@ function syncAndPublishProgress(userId: string) {
 function syncTableForStatus(booking: BookingRecord, next: BookingStatus) {
   if (!booking.table_id || (next !== 'arrived' && next !== 'completed')) return;
   const table = db.updateTable(booking.shop_id, booking.table_id, {
-    operational_status: next === 'arrived' ? 'occupied' : 'available',
-    status: next === 'arrived' ? 'full' : 'empty'
+    operational_status: next === 'arrived' ? 'occupied' : 'available'
   });
   if (table) publish([topics.shop(booking.shop_id)], 'table', { action: 'updated', table });
 }
@@ -333,7 +340,8 @@ export function registerCoreRoutes(app: Express) {
         currency_code: DEFAULT_CURRENCY,
         timezone: tz.timezone,
         timezone_source: tz.source,
-        bookingSettings: { autoConfirm: false, slotDurationMin: DEFAULT_SLOT_DURATION_MIN, acceptingBookings: true }
+        // Off until the shop publishes a floor plan with a bookable table.
+        bookingSettings: { autoConfirm: false, slotDurationMin: DEFAULT_SLOT_DURATION_MIN, acceptingBookings: false }
       };
 
       const user: UserRecord = {
@@ -862,7 +870,16 @@ export function registerCoreRoutes(app: Express) {
       // Pick the requested table, or auto-assign the smallest free table that fits the party.
       let tableId: string | undefined = body.table_id ? String(body.table_id) : undefined;
       if (tableId) {
-        if (!availability.tables.some(t => t.id === tableId)) return res.status(400).json({ error: 'Bàn không tồn tại' });
+        const picked = availability.tables.find(t => t.id === tableId);
+        if (!picked) return res.status(400).json({ error: 'Bàn không tồn tại', code: 'TABLE_NOT_FOUND' });
+        if (!fitsParty(picked, guests)) {
+          return res.status(409).json({
+            error: `Bàn này dành cho ${picked.seats_min}–${picked.seats_max} khách`,
+            code: 'TABLE_PARTY_SIZE',
+            detail: { seats_min: picked.seats_min, seats_max: picked.seats_max },
+            availability
+          });
+        }
         if (!isTableFree(availability, tableId, time)) {
           return res.status(409).json({
             error: 'Bàn này vừa có người đặt hoặc không còn trống vào giờ này. Vui lòng chọn bàn/giờ khác.',
@@ -872,8 +889,8 @@ export function registerCoreRoutes(app: Express) {
         }
       } else {
         tableId = [...availability.tables]
-          .filter(t => t.seats >= guests)
-          .sort((a, b) => a.seats - b.seats)
+          .filter(t => fitsParty(t, guests))
+          .sort((a, b) => a.seats_max - b.seats_max)
           .find(t => isTableFree(availability, t.id, time))?.id;
         if (!tableId) {
           return res.status(409).json({ error: 'Quán đã kín chỗ vào giờ này', code: 'FULLY_BOOKED', availability });
@@ -896,7 +913,7 @@ export function registerCoreRoutes(app: Express) {
         user_name: user?.name || req.user!.name,
         user_phone: user?.phone || req.user!.phone,
         table_id: tableId,
-        table_name: table?.name || tableId,
+        table_name: table?.code || tableId,
         date,
         time,
         guests,
@@ -1280,6 +1297,7 @@ export function registerCoreRoutes(app: Express) {
   // ==================== SHOP APP (merchant) API ====================
   registerShopDataRoutes(app);
   registerStaffRoutes(app);
+  registerFloorPlanRoutes(app);
 
   const shopOnly = [authenticateToken, requireAccount('shop')] as const;
 
@@ -1402,6 +1420,9 @@ export function registerCoreRoutes(app: Express) {
     }
     if (req.body?.bookingSettings && current) {
       const bs = req.body.bookingSettings;
+      if (bs.acceptingBookings === true && current.bookingSettings?.acceptingBookings === false && !hasBookableTable(current.id)) {
+        return res.status(409).json({ error: 'Hãy đăng sơ đồ có ít nhất 1 bàn nhận đặt online trước', code: 'FLOORPLAN_REQUIRED' });
+      }
       updates.bookingSettings = {
         ...current.bookingSettings!,
         ...(typeof bs.autoConfirm === 'boolean' ? { autoConfirm: bs.autoConfirm } : {}),
@@ -1741,8 +1762,7 @@ export function registerCoreRoutes(app: Express) {
       return res.status(400).json({ error: 'Trạng thái bàn không hợp lệ', code: 'TABLE_STATUS_INVALID' });
     }
     const table = db.updateTable(req.params.id, req.params.code, {
-      operational_status: status,
-      status: status === 'available' ? 'empty' : 'full'
+      operational_status: status
     });
     if (!table) return res.status(404).json({ error: 'Không tìm thấy bàn', code: 'TABLE_NOT_FOUND' });
     publish([topics.shop(req.params.id)], 'table', { action: 'updated', table });

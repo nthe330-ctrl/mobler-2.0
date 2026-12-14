@@ -18,6 +18,7 @@
  *    not on a re-scan, not on a reload, not when the shop later marks the visit complete;
  *  - a visit that does not meet a mission's criteria does not advance it.
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -145,6 +146,7 @@ async function main() {
     });
     const S1 = shop1.data.token;
     const shopId = shop1.data.shop.id;
+    await publishTestFloorPlan(call, shopId, S1);
     const shop2 = await call('POST', '/shop/auth/register', {
       owner_name: 'Chủ Hai', phone: '0903000092', email: 'two@shop.vn', password: 'shoppass',
       shop: { name: 'Quán Hai', address: '30 Nguyễn Huệ, Quận 3, TP.HCM' }

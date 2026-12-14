@@ -231,7 +231,7 @@ export function registerShopDataRoutes(app: Express) {
     const paid = req.body?.paid === true;
     const staff = staffAllowed(req, res, shop.id, paid ? 'order.pay' : 'order.create');
     if (staff === false) return;
-    const table = typeof req.body?.table_id === 'string' ? db.getRawDb().tables.find(t => t.shop_id === shop.id && t.id === req.body.table_id) : undefined;
+    const table = typeof req.body?.table_id === 'string' ? db.getTable(shop.id, req.body.table_id) : undefined;
     const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
     const order: OrderRecord = {
       id: `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -342,8 +342,18 @@ export function registerShopDataRoutes(app: Express) {
       if (!c.joinDate || when < c.joinDate) c.joinDate = when;
       if ((b.status === 'completed' || b.status === 'arrived') && when > c.lastVisit) c.lastVisit = when;
     }
+    // Walk-in guests (till orders with no account) are one aggregate: counted, never profiled,
+    // never given a tier, points or a promotion.
+    const walkIn = { orders: 0, totalSpent: 0, lastVisit: '' };
     for (const o of db.getOrdersByShopId(shopId)) {
-      if (!o.user_id) continue; // walk-in POS order: no customer to profile
+      if (!o.user_id) {
+        if (isSettledOrder(o)) {
+          walkIn.orders++;
+          walkIn.totalSpent += o.total || 0;
+          if (o.created_at > walkIn.lastVisit) walkIn.lastVisit = o.created_at;
+        }
+        continue;
+      }
       const c = get(o.user_id, o.user_name, '');
       if (isSettledOrder(o)) c.totalSpent += o.total || 0;
       o.items.forEach(i => c._items.set(i.name, (c._items.get(i.name) || 0) + i.quantity));
@@ -355,7 +365,7 @@ export function registerShopDataRoutes(app: Express) {
       const { _items, ...rest } = c;
       return { ...rest, favoriteItems: fav, points: Math.floor(rest.totalSpent / 10000) };
     });
-    res.json({ customers: customers.sort((a, b) => b.lastVisit.localeCompare(a.lastVisit)) });
+    res.json({ customers: customers.sort((a, b) => b.lastVisit.localeCompare(a.lastVisit)), walkIn });
   });
 
   // ---------- reviews (real reviews of this shop) ----------
@@ -381,11 +391,11 @@ export function registerShopDataRoutes(app: Express) {
     const settledOrders = orders.filter(isSettledOrder);
     const reviews = db.getReviewsByShopId(shopId);
 
-    const series: { date: string; revenue: number; bookings: number; guests: number; orders: number }[] = [];
+    const series: { date: string; revenue: number; bookings: number; guests: number; orders: number; walkInOrders: number; walkInRevenue: number }[] = [];
     const now = new Date();
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(now.getTime() - i * 86400000).toISOString().slice(0, 10);
-      series.push({ date: d, revenue: 0, bookings: 0, guests: 0, orders: 0 });
+      series.push({ date: d, revenue: 0, bookings: 0, guests: 0, orders: 0, walkInOrders: 0, walkInRevenue: 0 });
     }
     const idx = new Map(series.map((s, i) => [s.date, i]));
     for (const o of settledOrders) {
@@ -393,6 +403,10 @@ export function registerShopDataRoutes(app: Express) {
       if (i !== undefined) {
         series[i].revenue += o.total || 0;
         series[i].orders++;
+        if (!o.user_id) {
+          series[i].walkInOrders++;
+          series[i].walkInRevenue += o.total || 0;
+        }
       }
     }
     for (const b of bookings) {

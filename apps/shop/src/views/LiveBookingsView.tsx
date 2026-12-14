@@ -93,9 +93,11 @@ function playChime() {
 interface Props {
   shop: CoffeeShop;
   onPendingCountChange?: (count: number) => void;
+  /** Walk-ins are rung up at the till, on the table they sit at. */
+  onOpenTill?: (tableId: string) => void;
 }
 
-export default function LiveBookingsView({ shop, onPendingCountChange }: Props) {
+export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTill }: Props) {
   const { money } = useMoney();
   const { t, tf, language, fmtDate, num, statusLabel } = useShopI18n();
   const apiError = useApiError();
@@ -818,11 +820,11 @@ export default function LiveBookingsView({ shop, onPendingCountChange }: Props) 
               <div key={tbl.id} className={`rounded-2xl border p-3 ${TABLE_STYLE[tbl.state] || TABLE_STYLE.available}`}>
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="font-black text-sm">{tbl.id.toUpperCase()}</p>
+                    <p className="font-black text-sm">{tbl.code}</p>
                     <p className="text-[11px] opacity-80">
                       {tf('shop.live.seatsFloor', {
-                        seats: tbl.seats,
-                        floor: t(tbl.id <= 't4' ? 'shop.live.floor1' : 'shop.live.floor2')
+                        seats: tbl.seats_max,
+                        floor: tables?.floors.find(f => f.id === tbl.floor_id)?.name || ''
                       })}
                     </p>
                   </div>
@@ -842,12 +844,26 @@ export default function LiveBookingsView({ shop, onPendingCountChange }: Props) 
                   </p>
                 )}
                 {date === today && tbl.operational_status !== 'locked' && (
-                  <button
-                    onClick={() => setTableStatus(tbl.id, tbl.operational_status === 'occupied' ? 'available' : 'occupied')}
-                    className="mt-2 w-full text-[11px] font-bold py-1.5 rounded-lg bg-white/70 hover:bg-white border border-black/5"
-                  >
-                    {t(tbl.operational_status === 'occupied' ? 'shop.live.tableFreeNow' : 'shop.live.tableWalkIn')}
-                  </button>
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    {tbl.operational_status === 'occupied' && onOpenTill && (
+                      <button
+                        onClick={() => onOpenTill(tbl.id)}
+                        className="w-full text-[11px] font-bold py-2 rounded-lg bg-gray-900 text-white min-h-[36px]"
+                      >
+                        {t('shop.live.openTill')}
+                      </button>
+                    )}
+                    <button
+                      onClick={async () => {
+                        const seating = tbl.operational_status !== 'occupied';
+                        await setTableStatus(tbl.id, seating ? 'occupied' : 'available');
+                        if (seating) onOpenTill?.(tbl.id);
+                      }}
+                      className="w-full text-[11px] font-bold py-2 rounded-lg bg-white/70 hover:bg-white border border-black/5 min-h-[36px]"
+                    >
+                      {t(tbl.operational_status === 'occupied' ? 'shop.live.tableFreeNow' : 'shop.live.tableWalkIn')}
+                    </button>
+                  </div>
                 )}
               </div>
             ))}

@@ -38,13 +38,16 @@ export default function CustomerInsightsView() {
   // Built only from this shop's real bookings & orders — empty for a new shop.
   const { activeShop } = useShopAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  /** Guests rung up at the till with no account: counted, never profiled, never in a tier or promotion. */
+  const [walkIn, setWalkIn] = useState<{ orders: number; totalSpent: number; lastVisit: string } | null>(null);
   const [loadingCustomers, setLoadingCustomers] = useState(true);
   useEffect(() => {
     if (!activeShop) return;
     setLoadingCustomers(true);
     http
-      .get<{ customers: Customer[] }>(`/merchant/shops/${activeShop.id}/customers`)
+      .get<{ customers: Customer[]; walkIn?: { orders: number; totalSpent: number; lastVisit: string } }>(`/merchant/shops/${activeShop.id}/customers`)
       // Dates in the reader's locale, not a fixed vi-VN.
+      .then(r => { setWalkIn(r.walkIn || null); return r; })
       .then(r => setCustomers(r.customers.map(c => ({
         ...c,
         joinDate: c.joinDate ? new Date(c.joinDate).toLocaleDateString(localeFor(language)) : '—',
@@ -187,6 +190,16 @@ export default function CustomerInsightsView() {
           </div>
         </div>
       </div>
+
+      {walkIn && walkIn.orders > 0 && (
+        <div className="bg-white p-4 rounded-2xl border border-gray-200/80 shadow-sm flex flex-wrap items-center gap-x-6 gap-y-1">
+          <p className="font-bold text-gray-900">{t('shop.cust.walkIn')}</p>
+          <p className="text-sm text-gray-600">{tf('shop.cust.walkInOrders', { count: num(walkIn.orders) })}</p>
+          <p className="text-sm font-bold text-emerald-700">{money(walkIn.totalSpent)}</p>
+          {walkIn.lastVisit && <p className="text-sm text-gray-500">{new Date(walkIn.lastVisit).toLocaleDateString(localeFor(language))}</p>}
+          <p className="w-full text-xs text-gray-500">{t('shop.cust.walkInHint')}</p>
+        </div>
+      )}
 
       {/* Filter & Search */}
       <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-sm space-y-4">

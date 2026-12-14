@@ -81,14 +81,14 @@ function PinGate({ shopId, staff, onSignedIn }: { shopId: string; staff: StaffMe
  * The till. Prices shown here are only a preview: the server re-prices every line from
  * the menu, and the receipt prints what the server returned.
  */
-export default function PosView() {
+export default function PosView({ initialTableId }: { initialTableId?: string | null }) {
   const { items: menu, loading, shopId } = useShopCollection<MenuItem>('menu');
   const { money } = useMoney();
   const { t } = useShopI18n();
   const apiError = useApiError();
   const [cart, setCart] = useState<Line[]>([]);
   const [tables, setTables] = useState<AvailabilityTable[]>([]);
-  const [tableId, setTableId] = useState('');
+  const [tableId, setTableId] = useState(initialTableId || '');
   const [method, setMethod] = useState<Method>('cash');
   const [open, setOpen] = useState<PosOrder[]>([]);
   const [receipt, setReceipt] = useState<PosOrder | null>(null);
@@ -211,7 +211,7 @@ export default function PosView() {
           {t('shop.pos.table')}
           <select value={tableId} onChange={e => setTableId(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm font-normal text-gray-900">
             <option value="">{t('shop.pos.noTable')}</option>
-            {tables.map(tb => <option key={tb.id} value={tb.id}>{tb.name || tb.id}</option>)}
+            {tables.map(tb => <option key={tb.id} value={tb.id}>{tb.code}</option>)}
           </select>
         </label>
         {cart.length === 0 && <p className="text-sm text-gray-500">{t('shop.pos.cartEmpty')}</p>}
@@ -251,7 +251,7 @@ export default function PosView() {
             <ul className="flex flex-col gap-2">
               {open.map(o => (
                 <li key={o.id} className="flex items-center gap-2 text-sm">
-                  <span className="flex-1">{o.source === 'walk_in' ? t('shop.pos.walkIn') : t('shop.pos.appOrder')} · {o.table_id ? `${t('shop.pos.table')} ${o.table_id}` : o.order_code}</span>
+                  <span className="flex-1">{o.source === 'walk_in' ? t('shop.pos.walkIn') : t('shop.pos.appOrder')} · {o.table_id ? `${t('shop.pos.table')} ${tables.find(tb => tb.id === o.table_id)?.code || o.table_id}` : o.order_code}</span>
                   <span>{money(o.total, o.currency_code)}</span>
                   <button onClick={() => collect(o)} className="rounded-lg bg-gray-900 text-white px-2 py-1 text-xs font-bold">{t('shop.pos.collect')}</button>
                 </li>

@@ -4,6 +4,7 @@
  *
  *   npm run test:achievements
  */
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -136,6 +137,7 @@ async function main() {
     });
     const S = shop.data.token;
     const shopId = shop.data.shop.id;
+    await publishTestFloorPlan(call, shopId, shop.data.token);
     const ticket = await call('POST', '/realtime/ticket', undefined, T);
     const stream = openStream(`ticket=${ticket.data.ticket}`);
     await stream.ready;

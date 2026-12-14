@@ -11,6 +11,7 @@
  * booking, rate-limited, clamped; and the v10 migration splits an admin that owned shops.
  */
 import fs from 'fs';
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
@@ -68,6 +69,7 @@ try {
   const CT = cust.data.token, custId = cust.data.user.id;
   const shop = await call('POST', '/shop/auth/register', { owner_name: 'Chủ', phone: '0906000091', email: 'ad@shop.vn', password: 'shoppass', shop: { name: 'Quán Admin', address: '1 Lê Lợi, Quận 1, TP.HCM' } });
   const ST = shop.data.token, shopId = shop.data.shop.id, ownerId = shop.data.user.id;
+  await publishTestFloorPlan(call, shopId, ST);
   check('customer token → 403 on admin API', (await call('GET', '/admin/users', undefined, CT)).status === 403);
   check('shop token → 403 on admin API', (await call('GET', '/admin/users', undefined, ST)).status === 403);
   // A shop account that still carries the admin role (the pre-v10 shape) is not an admin.
