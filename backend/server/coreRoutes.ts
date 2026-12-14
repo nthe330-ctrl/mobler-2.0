@@ -2026,6 +2026,8 @@ export function registerCoreRoutes(app: Express) {
       table_id: cr.table_id, table_name: cr.table_name, guests: cr.guests, order: cr.order,
       discount_amount: cr.discount_amount, grand_total: cr.grand_total,
       voucher_applied: cr.voucher_dropped || !booking.voucher_applied ? undefined : { ...booking.voucher_applied, discount: cr.discount_amount },
+      // The guest chose this table, so an older shop move still waiting on their answer is void: never ask them about it.
+      table_change: booking.table_change?.response ? booking.table_change : undefined,
       change_request: answered
     } : { change_request: answered })!;
     if (accept) {

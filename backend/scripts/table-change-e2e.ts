@@ -175,6 +175,7 @@ check('quán chấp nhận → lượt đặt sang T8, 7 người, món và ti�
 const orders = db.getOrdersByShopId(ed.id).filter((o: any) => o.booking_id === eb);
 check('đơn cũ huỷ, đơn mới thay thế (giữ lịch sử)', orders.find((o: any) => o.id === oldOrder?.id)?.status === 'cancelled' &&
   orders.some((o: any) => o.status === 'pending' && o.table_id === 't8' && o.total === 90000 && o.items.length === 2), orders);
+check('khách tự xin đổi bàn → không bị hỏi lại "đồng ý đổi bàn?"', !bk(eb).table_change && !(await notes(e1.T)).some(n => n.event === 'booking_table_changed' && n.booking_id === eb));
 check('khách nhận thông báo đã nhận thay đổi', (await notes(e1.T)).some(n => n.event === 'booking_change_accepted' && n.params?.to === 'T8'));
 check('T1 trống lại cho 18:00', (await call('POST', '/bookings', { shop_id: ed.id, date: D, time: '18:00', guests: 2, table_id: 't1' }, e2.T)).status === 201);
 tick(x, '18:00');
