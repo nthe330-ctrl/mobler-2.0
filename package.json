@@ -54,6 +54,7 @@
     "test:db-durability": "cd backend && tsx scripts/db-durability-test.ts",
     "test:nudge": "cd backend && tsx scripts/nudge-e2e.ts",
     "test:menu": "cd backend && tsx scripts/menu-e2e.ts",
+    "test:rwd": "cd backend && tsx scripts/rewards-e2e.ts",
     "test:menu-options": "cd backend && tsx scripts/menu-options-e2e.ts",
     "test:voucher": "cd backend && tsx scripts/voucher-e2e.ts",
     "test:profile": "cd backend && tsx scripts/profile-e2e.ts",
