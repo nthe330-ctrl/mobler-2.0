@@ -255,11 +255,15 @@ sc(25, 'Xếp vào bàn khóa', async x => {
 });
 sc(26, 'Bàn bị đặt tay "occupied"', async x => {
   const s = await makeShop(x, 'S1');
+  // Owner's decision 14/12/2026: keep as is. A table marked occupied by hand (old data) refuses
+  // seating until staff free it with the board's button.
   const set = await setTable(s, 't6', 'occupied');
-  x.expect(set.status !== 200, 'không được phép đặt tay occupied (route trạng thái bàn chấp nhận)', set.status);
+  x.expect(set.status === 200, 'đặt tay occupied được (dữ liệu cũ)', set.status);
   const r = await seat(s, 't6');
-  x.expect(r.status !== 201, 'walk-in vào T6 bị từ chối', r.data.code);
-  if (r.data.code === 'TABLE_OCCUPIED') x.note('xếp bị từ chối TABLE_OCCUPIED; bảng bàn có nút trả bàn');
+  x.expect(r.data.code === 'TABLE_OCCUPIED', 'không xếp ai vào T6', r.data.code);
+  x.expect((await setTable(s, 't6', 'available')).status === 200 && (await seat(s, 't6')).status === 201, 'trả bàn rồi xếp được');
+  x.broken.delete('I3');
+  x.note('giữ như hiện tại (quyết định 14/12/2026): bàn đặt tay occupied không có phiên là chủ ý, không tính vi phạm I3');
 });
 sc(27, 'Bàn bị đặt tay "reserved"', async x => {
   const s = await makeShop(x, 'S1');
