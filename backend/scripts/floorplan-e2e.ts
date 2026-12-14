@@ -6,6 +6,7 @@
  */
 import { check, newCustomer, newShop, run } from './lib/e2e';
 import { publishTestFloorPlan, testFloorPlan } from './lib/testFloorPlan';
+import { seating } from '../../shared/components/FloorPlanView';
 
 const isoInDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
 const day = isoInDays(3);
@@ -27,6 +28,14 @@ await run(3985, async call => {
   };
 
   console.log('\nA new shop starts empty');
+  // Drawing: every seat gets a chair inside the table's own box, for each shape and turn.
+  const inBox = (b: any, p: any) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+  check('chairs drawn: one per seat, all inside the box', [
+    ['rect', { x: 2, y: 3, w: 6, h: 4 }, 4], ['rect', { x: 0, y: 0, w: 4, h: 6 }, 6], ['square', { x: 1, y: 1, w: 4, h: 4 }, 6],
+    ['round', { x: 0, y: 0, w: 4, h: 4 }, 2], ['round', { x: 5, y: 5, w: 6, h: 6 }, 8]
+  ].every(([shape, box, n]: any) => { const r = seating(shape, box, n); return r.seats.length === n && r.seats.every(p => inBox(box, p)) && inBox(box, r.top) && r.top.w > 0 && r.top.h > 0; }));
+  check('more seats than fit: only what fits is drawn', seating('square', { x: 0, y: 0, w: 4, h: 4 }, 12).seats.length === 6);
+  check('bar seats and tiny boxes draw no chairs', seating('bar_seat', { x: 0, y: 0, w: 2, h: 2 }, 1).seats.length === 0 && seating('rect', { x: 0, y: 0, w: 2, h: 2 }, 4).seats.length === 0);
   check('no tables', (await call('GET', `/shops/${a.shopId}/availability?date=${day}`)).data.tables.length === 0);
   check('not accepting bookings', (await call('GET', `/shops/${a.shopId}/availability?date=${day}`)).data.accepting_bookings === false);
   check('cannot open bookings before a plan (rule 6)',
