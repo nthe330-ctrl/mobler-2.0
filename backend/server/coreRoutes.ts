@@ -274,7 +274,10 @@ function editedDiscount(booking: BookingRecord, value: number, lines: PricedLine
 
 /** An order line priced by the server, for vouchers that give an item. */
 type PricedLine = { product_id?: string; price: number; quantity: number };
-/** Buy-one-get-one only gives an item under this price, in TWD, the standard for now (owner 14/12/2026). */
+/**
+ * Mobler's own buy-one-get-one only gives an item under this price, in TWD, the standard for now
+ * (owner 14/12/2026). Shop vouchers have no such cap: a shop's "free item" gives its item at any price.
+ */
 const GIFT_ITEM_UNDER = 150;
 
 function voucherDiscount(voucher: any, orderValue: number, lines: PricedLine[] = []): number {

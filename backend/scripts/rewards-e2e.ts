@@ -322,6 +322,13 @@ sc(34, 'Voucher tặng món', async x => {
   x.expect(r.data.order?.discount === 60 || r.data.order?.items.some((i: any) => i.price === 0), 'Bánh C thành 0đ / giảm 60', [sim.data.calculatedDiscount, ...disc(r)]);
   x.expect(!(r.data.order?.voucher_code && r.data.order.discount === 0), 'không báo "đã áp dụng" mà tổng không giảm', disc(r));
 });
+sc(51, 'Voucher quán tặng món đắt: không giới hạn 150', async x => {
+  // Owner's decision 14/12/2026: the 150 NT$ cap is for Mobler's vouchers only.
+  const s = await shop(x); const u = await makeCustomer(x);
+  addVoucher(s, V('FREE-S', { discountType: 'free_item', discountValue: 450, freeItemId: 's' }));
+  const r = await order(u, s, [['s', 1], ['a', 1]], 'FREE-S');
+  x.expect(r.data.order?.discount === 450 && r.data.order.total === 100, 'quán tặng Cà phê đặc biệt 450: giảm đủ 450', disc(r));
+});
 sc(35, 'Món tặng không còn bán', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   await rawCall('PUT', `/merchant/shops/${s.id}/menu`, { items: MENU.map(m => (m.id === 'c' ? { ...m, isAvailable: false } : m)) }, s.T);

@@ -268,7 +268,7 @@ Còn chờ: #20 (nhắc khách vãng lai trả bàn), tiếp cận/xe lăn, ghé
 
 ## Quyết định 14/12/2026 (điểm, voucher, đơn — bộ RWD-01…50)
 
-1. Mua 1 tặng 1: tặng một món cụ thể, món dưới 150 NT$ (tạm lấy Đài tệ làm chuẩn); món từ 150 trở lên thì mã bị từ chối, không trừ lượt.
+1. Mua 1 tặng 1 của hệ thống Mobler: tặng một món cụ thể, món dưới 150 NT$ (tạm lấy Đài tệ làm chuẩn); món từ 150 trở lên thì mã bị từ chối, không trừ lượt. Voucher của quán không áp giới hạn 150 này.
 2. Tặng món: quán chọn món được tặng; món có trong đơn và còn bán thì giảm đúng giá món, không thì từ chối mã, không trừ lượt.
 3. Ví voucher: hết hạn hiện xám "Hết hạn", đã dùng hiện "Đã dùng"; giữ 1 tuần rồi xoá khỏi ví.
 4. Đơn gọi trước khi đặt bàn: giá lấy từ thực đơn trên máy chủ.
