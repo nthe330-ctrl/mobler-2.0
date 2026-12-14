@@ -414,7 +414,7 @@ function createInitialSeed(): DatabaseSchema {
       phone: '0912345678',
       email: 'owner@theworkshop.vn',
       password_hash: demoHash,
-      name: 'Thảo (Chủ Quán)',
+      name: 'Thảo',
       avatar: 'https://api.dicebear.com/7.x/adventurer/svg?seed=ShopOwnerThao&backgroundColor=d1f4ff,bfe6ff',
       title: 'Chủ Quán Cà Phê',
       location: 'Quận 1, TP. Hồ Chí Minh',

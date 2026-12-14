@@ -860,7 +860,7 @@ export default function MenuManagerView() {
                           {t('shop.menu.sugarShort')}
                         </span>
                         <span className="text-gray-500 truncate text-[10px]">
-                          {item.sugarOptions?.map(s => s.split(' ')[0]).join(' / ') || t('shop.menu.optional')}
+                          {item.sugarOptions?.map(s => menuOptionLabel(s, language).split(' ')[0]).join(' / ') || t('shop.menu.optional')}
                         </span>
                       </div>
                     )}
@@ -871,7 +871,7 @@ export default function MenuManagerView() {
                           {t('shop.menu.iceShort')}
                         </span>
                         <span className="text-gray-500 truncate text-[10px]">
-                          {item.iceOptions?.map(i => i.split(' ')[0]).join(' / ') || t('shop.menu.optional')}
+                          {item.iceOptions?.map(i => menuOptionLabel(i, language).split(' ')[0]).join(' / ') || t('shop.menu.optional')}
                         </span>
                       </div>
                     )}
