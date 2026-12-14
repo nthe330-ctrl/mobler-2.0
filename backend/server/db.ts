@@ -101,6 +101,12 @@ export interface OrderRecord {
   booking_id?: string;
   /** 'walk_in': rung up by staff at the till for a guest with no account or QR. */
   source?: 'walk_in';
+  /** The party at the table this order belongs to (service_sessions). */
+  session_id?: string;
+  /** Set when this order's lines were moved into another order (merge); it is then cancelled. */
+  merged_into?: string;
+  /** Set on an order made by splitting lines off another. */
+  split_from?: string;
   items: {
     product_id: string;
     name: string;
@@ -184,6 +190,30 @@ export interface StaffRecord {
   updated_at: string;
 }
 
+/**
+ * One party being served, from sitting down (walk-in or booking check-in) to leaving.
+ * Orders point at it; a table counts as occupied while an open session holds it.
+ */
+export interface ServiceSession {
+  id: string;
+  shop_id: string;
+  status: 'open' | 'closed';
+  kind: 'dine_in';
+  /** Tables the party sits at now (more than one after merging tables). */
+  table_ids: string[];
+  /** Every table the party has used, append-only (the session_tables of the design). */
+  table_log: { table_id: string; joined_at: string; left_at?: string }[];
+  /** Bookings seated in this party (the session_bookings of the design); several after merging tables. */
+  booking_ids: string[];
+  customer_id?: string;
+  guest_count: number;
+  opened_at: string;
+  opened_by: string;
+  closed_at?: string;
+  /** Set when this party was merged into another session. */
+  merged_into?: string;
+}
+
 export interface AuditLogEntry {
   id: string;
   shop_id: string;
@@ -245,6 +275,7 @@ export interface DatabaseSchema {
   staff?: StaffRecord[];
   /** Shop-side actions (staff changes, order status, …). Append-only; never edited or removed. */
   audit_logs?: AuditLogEntry[];
+  service_sessions?: ServiceSession[];
   /** One-time password reset links. Only the SHA-256 of the token is stored. */
   password_resets?: { id: string; user_id: string; token_hash: string; expires_at: string; used_at?: string; created_by: string; created_at: string }[];
   /**

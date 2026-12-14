@@ -19,6 +19,7 @@ import { storage, isOwnUploadUrl } from './storage';
 import { consumeShopVoucher, isSafeImage, publicMenu, registerShopDataRoutes, shopVouchersAsRecords } from './shopData';
 import { audit, registerStaffRoutes, staffAllowed } from './staff';
 import { hasBookableTable, registerFloorPlanRoutes } from './floorPlan';
+import { checkInRefusal, endVisit, openSession, registerSessionRoutes, sessionAtTable, sessionOfBooking } from './sessions';
 import { DEFAULT_CURRENCY, isCurrencyCode, toCurrencyCode } from '../../shared/currency';
 import type { ShopErrorCode } from '../../shared/apiErrors';
 import { getUserAchievements, syncUserAchievements, getShopLoyalty, expireAndListWalletVouchers, PersonalVoucher } from './achievements';
@@ -144,13 +145,26 @@ function syncAndPublishProgress(userId: string) {
   return ach;
 }
 
-/** Keep the physical table state in sync with check-in / check-out. */
+/**
+ * Completing a booking that has no service session (checked in before sessions existed):
+ * free its table. A seated party's table is freed by ending its visit instead.
+ */
 function syncTableForStatus(booking: BookingRecord, next: BookingStatus) {
-  if (!booking.table_id || (next !== 'arrived' && next !== 'completed')) return;
-  const table = db.updateTable(booking.shop_id, booking.table_id, {
-    operational_status: next === 'arrived' ? 'occupied' : 'available'
-  });
+  if (!booking.table_id || next !== 'completed' || sessionAtTable(booking.shop_id, booking.table_id)) return;
+  const table = db.updateTable(booking.shop_id, booking.table_id, { operational_status: 'available' });
   if (table) publish([topics.shop(booking.shop_id)], 'table', { action: 'updated', table });
+}
+
+/** End visit completed this booking: tell the guest, refresh progress, free the rest of the hold. */
+function completeBooking(booking: BookingRecord) {
+  const updated = db.setBookingStatus(booking.id, 'completed', 'shop', 'Kết thúc lượt ghé')!;
+  broadcastBooking('updated', updated);
+  publish([topics.availability(updated.shop_id)], 'availability', { shop_id: updated.shop_id, date: updated.date });
+  notify({
+    user_id: updated.user_id, shop_id: updated.shop_id, type: 'booking', event: 'booking_completed', push: false,
+    params: { shop: updated.shop_name, time: updated.time, date: updated.date }
+  });
+  syncAndPublishProgress(updated.user_id);
 }
 
 function generateBookingId(): string {
@@ -1304,6 +1318,7 @@ export function registerCoreRoutes(app: Express) {
   registerShopDataRoutes(app);
   registerStaffRoutes(app);
   registerFloorPlanRoutes(app);
+  registerSessionRoutes(app, { completeBooking, slotMinutes: shopId => slotDuration(db.getShopById(shopId)) });
 
   const shopOnly = [authenticateToken, requireAccount('shop')] as const;
 
@@ -1593,6 +1608,15 @@ export function registerCoreRoutes(app: Express) {
       return res.json({ message: 'Đã ghi nhận khách không đến', booking: marked });
     }
 
+    const party = next === 'completed' ? sessionOfBooking(booking.id) : undefined;
+    if (party) {
+      const staff = staffAllowed(req, res, booking.shop_id, 'session.manage');
+      if (staff === false) return;
+      const unpaid = endVisit(req, staff, party);
+      if (unpaid) return res.status(409).json({ error: 'Còn đơn chưa thanh toán', code: 'SESSION_HAS_OPEN_ORDERS', detail: { orders: unpaid } });
+      return res.json({ message: 'Đã kết thúc lượt ghé', booking: db.getBookingById(booking.id) });
+    }
+
     const updated = db.setBookingStatus(booking.id, next, 'shop', note)!;
 
     syncTableForStatus(updated, next);
@@ -1718,9 +1742,23 @@ export function registerCoreRoutes(app: Express) {
       });
     }
 
+    // Their own table still has a party: staff may seat them at another one (`table_id`).
+    const alt = req.body?.table_id === undefined || req.body.table_id === booking.table_id ? undefined : req.body.table_id;
+    const staff = alt === undefined ? null : staffAllowed(req, res, booking.shop_id, 'session.manage');
+    if (staff === false) return;
+    const refusal = checkInRefusal(booking, alt);
+    if (refusal) return res.status(refusal.status).json({ ...refusal, booking });
+
+    if (alt !== undefined) {
+      db.updateBooking(booking.id, { table_id: alt });
+      audit(req, booking.shop_id, staff, {
+        action: 'booking.check_in_other_table', entity: 'booking', entity_id: booking.id,
+        before: { table_id: booking.table_id }, after: { table_id: alt }
+      });
+    }
     const updated = db.setBookingStatus(booking.id, 'arrived', 'shop', 'Nhận bàn bằng mã QR')!;
+    openSession(updated.shop_id, updated.table_id, { by: 'check-in', booking: updated });
     creditOnArrival(updated);
-    syncTableForStatus(updated, 'arrived');
     broadcastBooking('updated', updated);
     publish([topics.availability(updated.shop_id)], 'availability', { shop_id: updated.shop_id, date: updated.date });
     const ach = syncAndPublishProgress(updated.user_id);
@@ -1766,6 +1804,10 @@ export function registerCoreRoutes(app: Express) {
     const status = String(req.body?.operational_status || '') as TableOperationalStatus;
     if (!['available', 'occupied', 'reserved', 'locked'].includes(status)) {
       return res.status(400).json({ error: 'Trạng thái bàn không hợp lệ', code: 'TABLE_STATUS_INVALID' });
+    }
+    // A seated party owns its table: it is moved or freed through its session, not here.
+    if (sessionAtTable(req.params.id, req.params.code)) {
+      return res.status(409).json({ error: 'Bàn đang có khách', code: 'TABLE_IN_SESSION' });
     }
     const table = db.updateTable(req.params.id, req.params.code, {
       operational_status: status

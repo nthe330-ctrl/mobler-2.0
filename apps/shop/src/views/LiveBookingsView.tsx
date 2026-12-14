@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell, BellRing, CalendarDays, ChevronLeft, ChevronRight, Clock, Coffee, Lock, LockOpen,
+  Bell, BellRing, CalendarDays, ChevronLeft, ChevronRight, Clock, Coffee,
   Phone, RefreshCw, StickyNote, Users, X, CheckCheck, Armchair, ScanLine, MessageCircleQuestion
 } from 'lucide-react';
 import { CoffeeShop } from '@shared/types';
 import {
-  AvailabilityResponse, BookingDTO, BookingStatus, TableOperationalStatus,
+  AvailabilityResponse, BookingDTO, BookingStatus,
   canNudge, isActiveBooking, slotsOverlap, timeToMinutes, toIsoDate
 } from '@shared/booking';
 import { RealtimeStatus } from '@shared/api/realtime';
 import { subscribeRealtime } from '@shared/api/realtimeHub';
 import { http, shopApi } from '../services/shopApi';
 import { useShopAuth } from '../context/ShopAuthContext';
+import TableBoard from '../components/dashboard/TableBoard';
 import IncomingOrderModal from '../components/dashboard/IncomingOrderModal';
 import QrScannerModal from '../components/dashboard/QrScannerModal';
 import { useMoney } from '../hooks/useMoney';
@@ -49,19 +50,6 @@ const STATUS_STYLE: Record<BookingStatus, string> = {
   expired: 'bg-slate-100 text-slate-700 border-slate-300'
 };
 
-const TABLE_STYLE: Record<string, string> = {
-  available: 'border-emerald-200 bg-emerald-50 text-emerald-900',
-  reserved: 'border-amber-300 bg-amber-50 text-amber-900',
-  occupied: 'border-sky-300 bg-sky-50 text-sky-900',
-  locked: 'border-gray-300 bg-gray-100 text-gray-500'
-};
-/** Dictionary keys, not labels: the words themselves depend on who is reading. */
-const TABLE_LABEL_KEY: Record<string, string> = {
-  available: 'shop.table.available',
-  reserved: 'shop.table.reserved',
-  occupied: 'shop.table.occupied',
-  locked: 'shop.table.locked'
-};
 
 function shiftDate(iso: string, days: number) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -457,20 +445,34 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
     }
   };
 
-  const setTableStatus = async (code: string, status: TableOperationalStatus) => {
-    try {
-      await shopApi.setTableStatus(shop.id, code, status);
-      loadTables();
-    } catch (err: any) {
-      showToast(apiError(err) || t('shop.live.tableUpdateFailed'), 'error');
-    }
-  };
-
   // ----- Camera QR check-in: scanning is the ONLY way a confirmed booking becomes "arrived".
   // expectedId narrows the scan to one specific card; omitted for the header's walk-up scanner. -----
   const [scanner, setScanner] = useState<{ expectedId?: string } | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
+  /** The guest's own table still has a party: offer to seat them at another free table. */
+  const [elsewhere, setElsewhere] = useState<{ booking: BookingDTO; tableId: string } | null>(null);
+
+  const checkIn = async (found: BookingDTO, tableId?: string) => {
+    const res = await shopApi.checkIn(found.id, scanner?.expectedId, tableId);
+    setBookings(prev => prev.map(x => (x.id === found.id ? res.booking : x)));
+    setPendingAll(prev => prev.filter(x => x.id !== found.id));
+    setScanner(null);
+    setElsewhere(null);
+    showToast(tf('shop.live.scanOk', { name: found.user_name }), 'new');
+  };
+  const checkInElsewhere = async () => {
+    if (!elsewhere?.tableId || scanBusy) return;
+    setScanBusy(true);
+    setScanError(null);
+    try {
+      await checkIn(elsewhere.booking, elsewhere.tableId);
+    } catch (err: any) {
+      setScanError(apiError(err));
+    } finally {
+      setScanBusy(false);
+    }
+  };
 
   const parseScannedCode = (raw: string) => {
     const trimmed = raw.trim();
@@ -510,11 +512,13 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
         return;
       }
       // Quét mã thành công = mới tính là đã hoàn thành nhận bàn — không có đường tắt nào khác.
-      const res = await shopApi.setBookingStatus(found.id, 'arrived');
-      setBookings(prev => prev.map(x => (x.id === found!.id ? res.booking : x)));
-      setPendingAll(prev => prev.filter(x => x.id !== found!.id));
-      setScanner(null);
-      showToast(tf('shop.live.scanOk', { name: found.user_name }), 'new');
+      const guest = found;
+      try {
+        await checkIn(guest);
+      } catch (err: any) {
+        if (err?.code === 'TABLE_IN_SESSION' || err?.code === 'TABLE_LOCKED') setElsewhere({ booking: guest, tableId: '' });
+        throw err;
+      }
     } catch (err: any) {
       setScanError(apiError(err) || t('shop.live.scanRetry'));
     } finally {
@@ -815,60 +819,14 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
                 : tf('shop.live.boardOn', { date: fmtDate(date) })}
             </h3>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            {tableBoard.map(tbl => (
-              <div key={tbl.id} className={`rounded-2xl border p-3 ${TABLE_STYLE[tbl.state] || TABLE_STYLE.available}`}>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="font-black text-sm">{tbl.code}</p>
-                    <p className="text-[11px] opacity-80">
-                      {tf('shop.live.seatsFloor', {
-                        seats: tbl.seats_max,
-                        floor: tables?.floors.find(f => f.id === tbl.floor_id)?.name || ''
-                      })}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setTableStatus(tbl.id, tbl.operational_status === 'locked' ? 'available' : 'locked')}
-                    className="p-1.5 rounded-lg hover:bg-black/5"
-                    title={t(tbl.operational_status === 'locked' ? 'shop.live.unlockTable' : 'shop.live.lockTableTitle')}
-                    aria-label={t(tbl.operational_status === 'locked' ? 'shop.live.unlockTable' : 'shop.live.lockTable')}
-                  >
-                    {tbl.operational_status === 'locked' ? <LockOpen size={14} /> : <Lock size={14} />}
-                  </button>
-                </div>
-                <p className="text-[11px] font-bold mt-2">{t(TABLE_LABEL_KEY[tbl.state] || TABLE_LABEL_KEY.available)}</p>
-                {tbl.upcoming.length > 0 && (
-                  <p className="text-[11px] mt-0.5 opacity-80">
-                    {tf('shop.live.tableUpcoming', { times: tbl.upcoming.map(r => r.time).join(', ') })}
-                  </p>
-                )}
-                {date === today && tbl.operational_status !== 'locked' && (
-                  <div className="mt-2 flex flex-col gap-1.5">
-                    {tbl.operational_status === 'occupied' && onOpenTill && (
-                      <button
-                        onClick={() => onOpenTill(tbl.id)}
-                        className="w-full text-[11px] font-bold py-2 rounded-lg bg-gray-900 text-white min-h-[36px]"
-                      >
-                        {t('shop.live.openTill')}
-                      </button>
-                    )}
-                    <button
-                      onClick={async () => {
-                        const seating = tbl.operational_status !== 'occupied';
-                        await setTableStatus(tbl.id, seating ? 'occupied' : 'available');
-                        if (seating) onOpenTill?.(tbl.id);
-                      }}
-                      className="w-full text-[11px] font-bold py-2 rounded-lg bg-white/70 hover:bg-white border border-black/5 min-h-[36px]"
-                    >
-                      {t(tbl.operational_status === 'occupied' ? 'shop.live.tableFreeNow' : 'shop.live.tableWalkIn')}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          <p className="text-[11px] text-gray-500">{t('shop.live.boardHint')}</p>
+          <TableBoard
+            shopId={shop.id}
+            tables={tables}
+            board={tableBoard}
+            isToday={date === today}
+            onOpenTill={onOpenTill}
+            onError={message => showToast(message, 'error')}
+          />
         </section>
       </div>
 
@@ -909,8 +867,22 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
         errorMessage={scanError}
         busy={scanBusy}
         onDecode={handleScanDecode}
-        onClose={() => { setScanner(null); setScanError(null); }}
-      />
+        onClose={() => { setScanner(null); setScanError(null); setElsewhere(null); }}
+      >
+        {elsewhere && (
+          <div className="px-4 pt-2 flex gap-2">
+            <select value={elsewhere.tableId} onChange={e => setElsewhere({ ...elsewhere, tableId: e.target.value })}
+              aria-label={t('shop.live.checkInElsewhere')} className="flex-1 rounded-lg border border-gray-200 px-2 min-h-[40px] text-xs">
+              <option value="">{t('shop.board.pickTable')}</option>
+              {(tables?.tables || [])
+                .filter(tb => tb.operational_status === 'available' && tb.seats_max >= elsewhere.booking.guests)
+                .map(tb => <option key={tb.id} value={tb.id}>{tb.code} · {tf('shop.board.partyGuests', { n: tb.seats_max })}</option>)}
+            </select>
+            <button onClick={checkInElsewhere} disabled={!elsewhere.tableId || scanBusy}
+              className="rounded-lg bg-gray-900 text-white px-3 min-h-[40px] text-xs font-bold disabled:opacity-40">{t('shop.live.checkInElsewhere')}</button>
+          </div>
+        )}
+      </QrScannerModal>
     </div>
   );
 }

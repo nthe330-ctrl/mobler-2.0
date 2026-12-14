@@ -100,6 +100,18 @@ export const SHOP_ERROR_CODES = [
   'FLOORPLAN_CONFIRM_REQUIRED',
   'FLOORPLAN_REQUIRED',
   'TABLE_PARTY_SIZE',
+  'TABLE_LOCKED',
+  'TABLE_IN_SESSION',
+  'SESSION_NOT_FOUND',
+  'SESSION_GUESTS_INVALID',
+  'SESSION_TABLE_INVALID',
+  'TABLE_HELD',
+  'SESSION_HAS_OPEN_ORDERS',
+  'ORDER_NOT_OPEN',
+  'ORDER_IS_PREORDER',
+  'ORDER_SESSION_MISMATCH',
+  'ORDER_HAS_DISCOUNT',
+  'SPLIT_INVALID',
   'REVIEW_NOT_FOUND',
   'REPLY_EMPTY',
   'MENU_ITEMS_INVALID',
@@ -150,6 +162,8 @@ export interface ShopErrorDetail {
   status?: string;
   /** MENU_TOO_MANY / VOUCHER_TOO_MANY / UPLOAD_TOO_LARGE: the limit that was passed. */
   limit?: number | string;
+  /** TABLE_HELD: the time of the booking the table is held for. */
+  time?: string;
 }
 
 /** The error shape every route answers with. `code` is absent on older, non-shop routes. */

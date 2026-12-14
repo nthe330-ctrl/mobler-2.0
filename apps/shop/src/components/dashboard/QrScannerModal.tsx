@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Camera, Keyboard, Loader2, ScanLine, X } from 'lucide-react';
 import { useShopI18n } from '../../i18n/useShopI18n';
 
@@ -12,6 +12,8 @@ interface Props {
   /** Message surfaced inline (e.g. "mã không khớp") — set by the caller after a failed match. */
   errorMessage?: string | null;
   busy?: boolean;
+  /** Shown under the error, e.g. a way past it. */
+  children?: ReactNode;
 }
 
 type CamState = 'starting' | 'live' | 'denied' | 'unavailable' | 'no-decoder';
@@ -22,7 +24,7 @@ type CamState = 'starting' | 'live' | 'denied' | 'unavailable' | 'no-decoder';
  * back to manual code entry, which the caller still validates with an exact match — scanning
  * is a convenience, never a shortcut past the real check.
  */
-export default function QrScannerModal({ open, onDecode, onClose, title, subtitle, errorMessage, busy }: Props) {
+export default function QrScannerModal({ open, onDecode, onClose, title, subtitle, errorMessage, busy, children }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -174,6 +176,7 @@ export default function QrScannerModal({ open, onDecode, onClose, title, subtitl
         {errorMessage && (
           <p className="px-4 pt-3 text-xs font-bold text-rose-600 text-center">{errorMessage}</p>
         )}
+        {children}
 
         <div className="p-4 space-y-2">
           {!showManual ? (

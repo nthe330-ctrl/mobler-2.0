@@ -27,7 +27,9 @@ const PERMISSIONS: Record<string, StaffRole[]> = {
   'order.progress': ['manager', 'cashier', 'server', 'kitchen'],
   'order.pay': ['manager', 'cashier'],
   'order.cancel': ['manager'],
-  'floorplan.edit': ['manager']
+  'floorplan.edit': ['manager'],
+  /** Seat a party, move or merge its tables, split or merge its orders. */
+  'session.manage': ['manager', 'cashier', 'server']
 };
 export type StaffAction = keyof typeof PERMISSIONS;
 

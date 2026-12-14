@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Minus, Plus, Printer, UserRound } from 'lucide-react';
 import { useShopCollection } from '../../hooks/useShopCollection';
 import { useMoney } from '../../hooks/useMoney';
@@ -10,7 +10,7 @@ import type { AvailabilityTable } from '@shared/booking';
 
 type Method = 'cash' | 'card' | 'momo' | 'vnpay';
 interface Line { key: string; product_id: string; size?: string; name: string; price: number; quantity: number }
-interface PosOrder { id: string; source?: 'walk_in'; order_code: string; table_id?: string; booking_id?: string; items: { name: string; price: number; quantity: number }[]; total: number; currency_code?: string; status: string; payment_method: Method; created_at: string }
+interface PosOrder { id: string; source?: 'walk_in'; order_code: string; table_id?: string; booking_id?: string; session_id?: string; discount?: number; items: { name: string; price: number; quantity: number }[]; total: number; currency_code?: string; status: string; payment_method: Method; created_at: string }
 
 const METHODS: Method[] = ['cash', 'card', 'momo', 'vnpay'];
 const STAFF_HEADER = 'X-Staff-Session';
@@ -92,6 +92,8 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
   const [method, setMethod] = useState<Method>('cash');
   const [open, setOpen] = useState<PosOrder[]>([]);
   const [receipt, setReceipt] = useState<PosOrder | null>(null);
+  /** The open order being split: how many of each line move to the new bill. */
+  const [splitting, setSplitting] = useState<{ id: string; take: number[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [staff, setStaff] = useState<StaffMember[] | null>(null);
@@ -163,6 +165,17 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
     try {
       const { order } = await http.put<{ order: PosOrder }>(`/merchant/orders/${o.id}/status`, { status: 'paid' });
       setReceipt(order);
+      loadOpen();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  /** Split (F04) and merge (F03) move lines between bills of one party; the server keeps the money whole. */
+  const change = async (path: string, body: unknown) => {
+    try {
+      await http.post(`/merchant/shops/${shopId}/orders/${path}`, body);
+      setSplitting(null);
       loadOpen();
     } catch (e) {
       fail(e);
@@ -250,11 +263,37 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
             <h3 className="text-xs font-bold text-gray-500 mb-2">{t('shop.pos.openOrders')}</h3>
             <ul className="flex flex-col gap-2">
               {open.map(o => (
-                <li key={o.id} className="flex items-center gap-2 text-sm">
+                <Fragment key={o.id}>
+                <li className="flex items-center gap-2 text-sm flex-wrap">
                   <span className="flex-1">{o.source === 'walk_in' ? t('shop.pos.walkIn') : t('shop.pos.appOrder')} · {o.table_id ? `${t('shop.pos.table')} ${tables.find(tb => tb.id === o.table_id)?.code || o.table_id}` : o.order_code}</span>
                   <span>{money(o.total, o.currency_code)}</span>
                   <button onClick={() => collect(o)} className="rounded-lg bg-gray-900 text-white px-2 py-1 text-xs font-bold">{t('shop.pos.collect')}</button>
+                  {o.session_id && !o.discount && (o.items.length > 1 || o.items[0]?.quantity > 1) && (
+                    <button onClick={() => setSplitting(sp => (sp?.id === o.id ? null : { id: o.id, take: o.items.map(() => 0) }))}
+                      aria-expanded={splitting?.id === o.id} className="rounded-lg bg-gray-100 px-2 py-1 text-xs font-bold">{t('shop.pos.split')}</button>
+                  )}
+                  {(() => {
+                    const into = open.find(x => x.id !== o.id && x.session_id && x.session_id === o.session_id);
+                    return into && <button onClick={() => change(`${o.id}/merge`, { into_order_id: into.id })} title={into.order_code}
+                      className="rounded-lg bg-gray-100 px-2 py-1 text-xs font-bold">{t('shop.pos.mergeBill')}</button>;
+                  })()}
                 </li>
+                {splitting?.id === o.id && (
+                  <li className="rounded-lg bg-gray-50 p-2 text-xs flex flex-col gap-1">
+                    {o.items.map((it, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="flex-1">{it.name} ×{it.quantity}</span>
+                        <button aria-label="-" onClick={() => setSplitting(sp => sp && { ...sp, take: sp.take.map((q, j) => (j === i ? Math.max(0, q - 1) : q)) })} className="rounded bg-white border px-2">−</button>
+                        <span className="w-5 text-center" aria-live="polite">{splitting.take[i]}</span>
+                        <button aria-label="+" onClick={() => setSplitting(sp => sp && { ...sp, take: sp.take.map((q, j) => (j === i ? Math.min(it.quantity, q + 1) : q)) })} className="rounded bg-white border px-2">+</button>
+                      </div>
+                    ))}
+                    <button disabled={!splitting.take.some(q => q > 0) || o.items.every((it, i) => splitting.take[i] === it.quantity)}
+                      onClick={() => change(`${o.id}/split`, { lines: splitting.take.flatMap((quantity, index) => (quantity ? [{ index, quantity }] : [])) })}
+                      className="mt-1 rounded-lg bg-gray-900 text-white py-1.5 font-bold disabled:opacity-40">{t('shop.pos.splitConfirm')}</button>
+                  </li>
+                )}
+                </Fragment>
               ))}
             </ul>
           </div>

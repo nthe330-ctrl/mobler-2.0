@@ -47,6 +47,7 @@ export function useApiError() {
       if (detail.expected) vars.expected = detail.expected;
       if (detail.name) vars.name = detail.name;
       if (detail.limit !== undefined) vars.limit = detail.limit;
+      if (detail.time) vars.time = detail.time;
 
       // The server sentence is the fallback for this key too: a code that is in the list
       // but somehow missing from the dictionary must not render as `shop.error.X`.

@@ -105,7 +105,12 @@ try {
     const [h, m] = c.now.split(':').map(Number);
     db.updateBooking(id, { date: c.today, time: hhmm(Math.max(0, Math.min(1439, h * 60 + m + offset))) });
   };
-  const checkIn = (id: string) => call('POST', '/merchant/bookings/check-in', { code: `MOBLER-BOOKING:${id}` }, S);
+  // Each party ends its visit, so the next booking on the same auto-assigned table can be seated (one open party per table).
+  const checkIn = async (id: string) => {
+    const r = await call('POST', '/merchant/bookings/check-in', { code: `MOBLER-BOOKING:${id}` }, S);
+    if (r.status === 200) await call('PUT', `/merchant/bookings/${id}/status`, { status: 'completed' }, S);
+    return r;
+  };
   const markNoShow = (id: string) => call('PUT', `/merchant/bookings/${id}/status`, { status: 'no_show' }, S);
 
   const g = await newGuest();

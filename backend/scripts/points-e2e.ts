@@ -57,12 +57,14 @@ const tables = (await api('GET', `/shops/${shop.id}/tables`, undefined, cToken))
 const tableIds = (Array.isArray(tables) ? tables : tables.tables || []).map((t: any) => t.id);
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
-async function visit(n: number) {
+// Later visits end right away: a table seats one open party, and the shop may have only one table.
+async function visit(n: number, endVisit = n > 0) {
   const mk = await api('POST', '/bookings',
     { shop_id: shop.id, date: day(n + 1), time: '19:00', guests: 2, table_id: tableIds[n % tableIds.length] }, cToken);
   const id = mk.data.booking?.id;
   await api('PUT', `/merchant/bookings/${id}/status`, { status: 'confirmed' }, sToken);
   await api('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(id) }, sToken);
+  if (endVisit) await api('PUT', `/merchant/bookings/${id}/status`, { status: 'completed' }, sToken);
   return id;
 }
 

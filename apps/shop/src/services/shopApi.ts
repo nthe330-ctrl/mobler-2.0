@@ -86,6 +86,13 @@ export const shopApi = {
     return http.put<{ booking: BookingDTO }>(`/merchant/bookings/${bookingId}/status`, { status, note });
   },
 
+  /** QR check-in, the only way to `arrived`. `tableId` seats the party elsewhere when their table is still taken. */
+  checkIn(code: string, expectedId?: string, tableId?: string) {
+    return http.post<{ booking: BookingDTO }>('/merchant/bookings/check-in', {
+      code, ...(expectedId ? { expected_booking_id: expectedId } : {}), ...(tableId ? { table_id: tableId } : {})
+    });
+  },
+
   /** Confirm a no-show the sweeper recorded; only then does it count against the guest. */
   confirmNoShow(bookingId: string) {
     return http.post<{ booking: BookingDTO }>(`/merchant/bookings/${bookingId}/confirm-no-show`, {});

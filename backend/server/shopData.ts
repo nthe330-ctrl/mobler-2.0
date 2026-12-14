@@ -10,6 +10,7 @@ import { publish, topics } from './realtime';
 import { isActiveBooking } from '../../shared/booking';
 import { storage } from './storage';
 import { audit, staffAllowed } from './staff';
+import { sessionForTable } from './sessions';
 
 /**
  * Data that belongs to one shop and is created by its owner in the shop app:
@@ -233,6 +234,10 @@ export function registerShopDataRoutes(app: Express) {
     const staff = staffAllowed(req, res, shop.id, paid ? 'order.pay' : 'order.create');
     if (staff === false) return;
     const table = typeof req.body?.table_id === 'string' ? db.getTable(shop.id, req.body.table_id) : undefined;
+    if (table?.operational_status === 'locked') return res.status(409).json({ error: 'Bàn đang khoá', code: 'TABLE_LOCKED', detail: { table: table.code } });
+    // An order on a table joins the party sitting there, or seats a walk-in.
+    const session = table ? sessionForTable(shop.id, table.id, `shop:${req.user!.userId}`) : undefined;
+    if (session && 'code' in session) return res.status(session.status).json(session);
     const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
     const order: OrderRecord = {
       id: `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -244,6 +249,7 @@ export function registerShopDataRoutes(app: Express) {
       user_id: '', // walk-in: no customer account
       user_name: '',
       table_id: table?.id,
+      ...(session && !('code' in session) ? { session_id: session.id } : {}),
       items,
       subtotal,
       discount: 0,
