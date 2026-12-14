@@ -78,11 +78,18 @@ export default function FloorPlanView({
   const handle = (item: PlanItemRef, stored: Box & { rotation: number }) => {
     const fp = footprint(stored);
     return editing && isSel(item.kind, item.id) ? (
+      <g>
+      {/* Invisible, finger-sized grab area around the small visible corner. */}
+      <rect
+        x={fp.x + fp.w - 1.4} y={fp.y + fp.h - 1.4} width={2.8} height={2.8} fill="transparent"
+        style={{ cursor: 'nwse-resize' }} onPointerDown={e => startDrag(e, item, stored, 'resize')}
+      />
       <rect
         x={fp.x + fp.w - 0.6} y={fp.y + fp.h - 0.6} width={1.2} height={1.2} rx={0.2}
         className="fill-white stroke-red-600" strokeWidth={0.15} style={{ cursor: 'nwse-resize' }}
         onPointerDown={e => startDrag(e, item, stored, 'resize')}
       />
+      </g>
     ) : null;
   };
 

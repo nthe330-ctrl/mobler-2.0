@@ -131,6 +131,17 @@ export default function FloorPlanEditor() {
   const patchFixture = (patch: Partial<Fixture>) =>
     selFixture && commit({ ...plan, fixtures: plan.fixtures.map(x => (x.id === selFixture.id ? { ...x, ...patch } : x)) });
 
+  /** Size as drawn (a quarter turn swaps the stored w and h), typed in from the panel. */
+  const selBox = selLayout || selFixture;
+  const turned = !!selBox && (selBox.rotation === 90 || selBox.rotation === 270);
+  const setSize = (side: 'w' | 'h', value: number) => {
+    if (!selBox || !floor) return;
+    const key = turned ? (side === 'w' ? 'h' : 'w') : side;
+    const room = side === 'w' ? floor.grid_cols - selBox.x : floor.grid_rows - selBox.y;
+    const patch = { [key]: Math.min(Math.max(1, Math.trunc(value) || 1), Math.max(1, room)) };
+    if (selLayout) patchLayout(patch); else patchFixture(patch);
+  };
+
   const rotate = () => {
     const turn = (r: Rotation) => ((r + 90) % 360) as Rotation;
     if (selLayout) patchLayout({ rotation: turn(selLayout.rotation) });
@@ -372,6 +383,16 @@ export default function FloorPlanEditor() {
                 </section>
               ) : null}
 
+              {selBox && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs font-bold text-gray-600">{t('shop.fp.gridCols')}
+                    <input type="number" min={1} max={200} value={turned ? selBox.h : selBox.w} onChange={e => setSize('w', Number(e.target.value))} className={input} />
+                  </label>
+                  <label className="text-xs font-bold text-gray-600">{t('shop.fp.gridRows')}
+                    <input type="number" min={1} max={200} value={turned ? selBox.w : selBox.h} onChange={e => setSize('h', Number(e.target.value))} className={input} />
+                  </label>
+                </div>
+              )}
               {(selTable || selFixture) && (
                 <div className="grid grid-cols-3 gap-2">
                   <button onClick={rotate} className={`${btn} bg-gray-100`} title={t('shop.fp.rotate')} aria-label={t('shop.fp.rotate')}><RotateCw size={16} /></button>
