@@ -83,12 +83,14 @@ interface Props {
   onPendingCountChange?: (count: number) => void;
   /** Walk-ins are rung up at the till, on the table they sit at. */
   onOpenTill?: (tableId: string) => void;
+  /** False while the shop is on another screen: the page hides, but the bell and the incoming-booking call keep working. */
+  visible?: boolean;
 }
 
 /** A new booking, or a booking the guest asked to change: both wait on the shop's answer. */
 const needsAnswer = (b: BookingDTO) => b.status === 'pending' || b.change_request?.status === 'pending';
 
-export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTill }: Props) {
+export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTill, visible = true }: Props) {
   const { money } = useMoney();
   const { t, tf, language, fmtDate, num, statusLabel } = useShopI18n();
   const apiError = useApiError();
@@ -750,7 +752,8 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
   const autoConfirm = !!shop.bookingSettings?.autoConfirm;
 
   return (
-    <div className="space-y-5 pb-10">
+    <div>
+      <div hidden={!visible} className="space-y-5 pb-10">
       {/* Header */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div>
@@ -896,6 +899,8 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
             onError={message => showToast(message, 'error')}
           />
         </section>
+      </div>
+
       </div>
 
       {toast && (

@@ -52,14 +52,7 @@ export default function App() {
   const content = () => {
     switch (view) {
       case 'bookings':
-        return (
-          <LiveBookingsView
-            key={activeShop.id}
-            shop={activeShop}
-            onPendingCountChange={setPendingCount}
-            onOpenTill={tableId => { setPosTable(tableId); setView('pos'); }}
-          />
-        );
+        return null;
       case 'pos':
         return <PosView key={`${activeShop.id}:${posTable}`} initialTableId={posTable} />;
       case 'overview':
@@ -94,6 +87,14 @@ export default function App() {
       pendingCount={pendingCount}
       onLogout={logout}
     >
+      {/* Always mounted: new bookings ring and ask for an answer on every screen, not only this one. */}
+      <LiveBookingsView
+        key={activeShop.id}
+        shop={activeShop}
+        visible={view === 'bookings'}
+        onPendingCountChange={setPendingCount}
+        onOpenTill={tableId => { setPosTable(tableId); setView('pos'); }}
+      />
       {content()}
     </DashboardLayout>
   );
