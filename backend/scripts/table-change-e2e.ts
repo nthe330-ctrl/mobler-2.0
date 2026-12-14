@@ -36,28 +36,28 @@ check('bàn không tồn tại → TABLE_NOT_FOUND', (await change(a, { table_id
 check('chưa đổi gì sau các lần bị từ chối', bk(a).table_id === 't3' && !bk(a).table_change);
 
 const ok = await change(a, { table_id: 't6', reason: 'wrong_arrangement', note: 'Bàn 3 đặt trùng' });
-check('nhân viên phục vụ đổi được → 200', ok.status === 200, ok.data);
-check('booking giữ bàn mới, đúng tên bàn', bk(a).table_id === 't6' && bk(a).table_name === 'T6');
+check('nhân viên phục vụ đề nghị được → 200', ok.status === 200, ok.data);
+check('chưa đổi: booking vẫn ở T3 cho tới khi khách đồng ý', bk(a).table_id === 't3' && bk(a).table_name === 'T3');
 check('ghi table_change: từ T3 sang T6, lý do, chưa trả lời',
   bk(a).table_change?.from === 't3' && bk(a).table_change?.to === 't6' && bk(a).table_change?.reason === 'wrong_arrangement' && !bk(a).table_change?.response);
 check('nhật ký: booking.change_table, lý do + ghi chú, người làm',
   audits(s).some((e: any) => e.action === 'booking.change_table' && e.entity_id === a && e.reason === 'wrong_arrangement: Bàn 3 đặt trùng' && e.staff_name && e.before.table_id === 't3' && e.after.table_id === 't6'));
 const n1 = (await notes(u1.T)).find(n => n.event === 'booking_table_changed');
 check('khách nhận thông báo đổi bàn, gắn booking', n1?.booking_id === a && n1?.params?.from === 'T3' && n1?.params?.to === 'T6', n1);
-check('bàn cũ T3 trống lại cho giờ đó (đặt mới được)', (await call('POST', '/bookings', { shop_id: s.id, date: D, time: '18:00', guests: 2, table_id: 't3' }, u3.T)).status === 201);
 
 console.log('\n[khách trả lời]');
 check('khách khác không trả lời được → 404', (await answer(a, true, u2)).status === 404);
 check('booking chưa bị đổi bàn → 404', (await answer(other, true, u2)).status === 404);
 const yes = await answer(a, true);
-check('khách đồng ý → accepted', yes.status === 200 && bk(a).table_change?.response === 'accepted');
+check('khách đồng ý → accepted, lúc này mới sang T6', yes.status === 200 && bk(a).table_change?.response === 'accepted' && bk(a).table_id === 't6' && bk(a).table_name === 'T6');
+check('bàn cũ T3 trống lại cho giờ đó (đặt mới được)', (await call('POST', '/bookings', { shop_id: s.id, date: D, time: '18:00', guests: 2, table_id: 't3' }, u3.T)).status === 201);
 check('trả lời lần hai → TABLE_CHANGE_NOT_PENDING', (await answer(a, false)).data.code === 'TABLE_CHANGE_NOT_PENDING');
 check('đồng ý không ghi vào hồ sơ quán', !audits(s).some((e: any) => e.action === 'booking.table_change_declined' && e.entity_id === a));
 
 const b = (await booked(x, u4, s, 't7', '18:00'))!;
 await change(b, { table_id: 't2', reason: 'table_unusable' }, s.C);
 const no = await answer(b, false, u4);
-check('khách không đồng ý → declined, bàn vẫn là bàn mới', no.status === 200 && bk(b).table_change?.response === 'declined' && bk(b).table_id === 't2');
+check('khách không đồng ý → declined, giữ bàn cũ T7', no.status === 200 && bk(b).table_change?.response === 'declined' && bk(b).table_id === 't7');
 check('hồ sơ quán: "Quán không chuẩn bị bàn"', audits(s).some((e: any) => e.action === 'booking.table_change_declined' && e.entity_id === b && e.reason === 'Quán không chuẩn bị bàn'));
 tick(x, '17:50');
 const cancelled = await call('PUT', `/bookings/${b}/cancel`, {}, u4.T);
@@ -67,6 +67,13 @@ tick(x, '17:50');
 const ctrl = (await booked(x, u4, s, 't8', '18:30', { guests: 6 }))!;
 await call('PUT', `/bookings/${ctrl}/cancel`, {}, u4.T);
 check('đối chứng: huỷ sát giờ bình thường vẫn bị trừ', (creditEvents(u4, ctrl)[0]?.delta ?? 0) < 0, creditEvents(u4, ctrl));
+
+// The proposed table is not held while the guest decides: if someone takes it, agreeing is refused and nothing moves.
+const prop = (await booked(x, u3, s, 't7', '20:00'))!;
+await change(prop, { table_id: 't2', reason: 'wrong_arrangement' });
+check('trong lúc chờ khách, người khác vẫn đặt được T2', (await call('POST', '/bookings', { shop_id: s.id, date: D, time: '20:00', guests: 2, table_id: 't2' }, u2.T)).status === 201);
+const tooLate = await answer(prop, true, u3);
+check('khách đồng ý khi T2 đã bị đặt → từ chối, vẫn ở T7, còn chờ trả lời', tooLate.status === 409 && bk(prop).table_id === 't7' && !bk(prop).table_change?.response, tooLate.data);
 
 console.log('\n[đổi bàn lúc khách tới / sau khi nhận bàn]');
 tick(x, '17:55');

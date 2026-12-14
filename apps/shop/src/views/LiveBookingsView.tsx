@@ -468,7 +468,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
       setBookings(prev => prev.map(x => (x.id === res.booking.id ? res.booking : x)));
       setPendingAll(prev => prev.map(x => (x.id === res.booking.id ? res.booking : x)));
       setChanging(null);
-      showToast(tf('shop.live.tableChanged', { table: localizeTableName(res.booking.table_name, t) }), 'new');
+      showToast(tf('shop.live.tableChanged', { table: localizeTableName(res.booking.table_change?.to_name, t) }), 'new');
     } catch (err: any) {
       setChanging(c => c && { ...c, error: apiError(err) });
     }

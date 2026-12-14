@@ -72,11 +72,11 @@ export const NOTIFICATION_TEXT = {
   },
   booking_table_changed: {
     // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt
-    vi: { title: 'Quán đã đổi bàn của bạn', message: '{shop} đã đổi bàn lúc {time} của bạn từ {from} sang {to}. Mở lịch đặt bàn để Đồng ý hoặc Không đồng ý. Nếu bạn không đồng ý, hồ sơ của quán sẽ ghi "quán không chuẩn bị bàn" và bạn được huỷ mà không bị trừ điểm.' },
+    vi: { title: 'Quán đề nghị đổi bàn', message: '{shop} đề nghị đổi bàn lúc {time} của bạn từ {from} sang {to}. Mở lịch đặt bàn để Đồng ý (đổi sang {to}) hoặc Không đồng ý (giữ {from}). Nếu bạn không đồng ý, hồ sơ của quán sẽ ghi "quán không chuẩn bị bàn" và bạn được huỷ mà không bị trừ điểm.' },
     // i18n-exempt-end
-    en: { title: 'The shop changed your table', message: '{shop} moved your {time} booking from table {from} to {to}. Open your bookings to Agree or Disagree. If you disagree, the shop record will note "table not prepared" and you may cancel without losing points.' },
-    'zh-TW': { title: '店家已更換你的座位', message: '{shop} 已將你 {time} 的訂位從 {from} 改到 {to}。請打開訂位選擇「同意」或「不同意」。若你不同意，店家紀錄將註記「店家未準備座位」，你也可以取消訂位而不扣分。' },
-    th: { title: 'ร้านเปลี่ยนโต๊ะของคุณ', message: '{shop} ย้ายการจองเวลา {time} ของคุณจากโต๊ะ {from} ไปโต๊ะ {to} เปิดการจองเพื่อกด "ยอมรับ" หรือ "ไม่ยอมรับ" หากไม่ยอมรับ ประวัติร้านจะถูกบันทึกว่า "ร้านไม่ได้เตรียมโต๊ะ" และคุณยกเลิกได้โดยไม่เสียคะแนน' }
+    en: { title: 'The shop proposes a new table', message: '{shop} proposes moving your {time} booking from table {from} to {to}. Open your bookings to Agree (move to {to}) or Disagree (keep {from}). If you disagree, the shop record will note "table not prepared" and you may cancel without losing points.' },
+    'zh-TW': { title: '店家建議更換座位', message: '{shop} 建議將你 {time} 的訂位從 {from} 改到 {to}。請打開訂位選擇「同意」（改到 {to}）或「不同意」（保留 {from}）。若你不同意，店家紀錄將註記「店家未準備座位」，你也可以取消訂位而不扣分。' },
+    th: { title: 'ร้านเสนอเปลี่ยนโต๊ะ', message: '{shop} เสนอย้ายการจองเวลา {time} ของคุณจากโต๊ะ {from} ไปโต๊ะ {to} เปิดการจองเพื่อกด "ยอมรับ" (ย้ายไป {to}) หรือ "ไม่ยอมรับ" (คงโต๊ะ {from}) หากไม่ยอมรับ ประวัติร้านจะถูกบันทึกว่า "ร้านไม่ได้เตรียมโต๊ะ" และคุณยกเลิกได้โดยไม่เสียคะแนน' }
   },
   complaint_reply: {
     // i18n-exempt-start: bảng dịch, dòng dưới CHÍNH LÀ bản tiếng Việt

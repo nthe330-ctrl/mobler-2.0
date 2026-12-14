@@ -1880,8 +1880,8 @@ export function registerCoreRoutes(app: Express) {
   });
 
   /**
-   * Staff move a booking that is not seated yet to another table (any front-of-house role).
-   * It takes effect at once; the guest is told and may answer Agree / Disagree afterwards.
+   * Staff propose moving a booking that is not seated yet to another table (any front-of-house role).
+   * Owner 15/12/2026: nothing moves until the guest agrees; the booking keeps its table meanwhile.
    */
   app.put('/api/merchant/bookings/:id/table', ...shopOnly, (req: AuthRequest, res: Response) => {
     const booking = db.getBookingById(req.params.id);
@@ -1903,7 +1903,7 @@ export function registerCoreRoutes(app: Express) {
       from: booking.table_id || '', from_name: booking.table_name || booking.table_id || '',
       to: to.id, to_name: to.code, reason, ...(note ? { note } : {}), at: new Date().toISOString()
     };
-    const updated = db.updateBooking(booking.id, { table_id: to.id, table_name: to.code, table_change: change })!;
+    const updated = db.updateBooking(booking.id, { table_change: change })!;
     audit(req, booking.shop_id, staff, {
       action: 'booking.change_table', entity: 'booking', entity_id: booking.id,
       reason: note ? `${reason}: ${note}` : reason,
@@ -1914,12 +1914,12 @@ export function registerCoreRoutes(app: Express) {
       user_id: updated.user_id, shop_id: updated.shop_id, type: 'booking', event: 'booking_table_changed', booking_id: updated.id,
       params: { shop: updated.shop_name, time: updated.time, date: updated.date, from: change.from_name, to: change.to_name }
     });
-    res.json({ message: 'Đã đổi bàn', booking: updated });
+    res.json({ message: 'Đã gửi đề nghị đổi bàn', booking: updated });
   });
 
   /**
-   * The guest's answer to the shop's table change. "Disagree" does not undo the change (the
-   * shop decides seating); it marks the shop's record and lets the guest cancel free.
+   * The guest's answer to the shop's proposed table. "Agree" moves the booking then, if the table is
+   * still free; "Disagree" keeps the old table, marks the shop's record and lets the guest cancel free.
    */
   app.post('/api/bookings/:id/table-change', authenticateToken, requireAccount('customer'), (req: AuthRequest, res: Response) => {
     const booking = db.getBookingById(req.params.id);
@@ -1930,8 +1930,14 @@ export function registerCoreRoutes(app: Express) {
       return res.status(409).json({ error: 'Bạn đã trả lời việc đổi bàn này', code: 'TABLE_CHANGE_NOT_PENDING', booking });
     }
     const accept = req.body?.accept === true;
+    if (accept) {
+      // Not held while waiting: someone may have taken it since. Then the guest stays put and the shop proposes again.
+      const refusal = tableChangeRefusal(booking, booking.table_change.to, slotDuration(db.getShopById(booking.shop_id)));
+      if (refusal) return res.status(refusal.status).json({ ...refusal, booking });
+    }
     const change: TableChange = { ...booking.table_change, response: accept ? 'accepted' : 'declined', responded_at: new Date().toISOString() };
-    const updated = db.updateBooking(booking.id, { table_change: change })!;
+    const to = accept ? db.getTable(booking.shop_id, change.to) : undefined;
+    const updated = db.updateBooking(booking.id, to ? { table_id: to.id, table_name: to.code, table_change: change } : { table_change: change })!;
     if (!accept) {
       audit(req, booking.shop_id, null, {
         action: 'booking.table_change_declined', entity: 'booking', entity_id: booking.id,
