@@ -22,6 +22,7 @@ import { localizeShopAddress } from '../../shared/shopAddress';
 import { SHOP_TRANSLATIONS } from '../../shared/data/translations';
 import { TRANSLATIONS } from '../../shared/context/LanguageContext';
 import { DIACRITIC, REPO, listSources, scanFile } from './i18nScan';
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 
 const PORT = 3989;
 const BASE = `http://127.0.0.1:${PORT}/api`;
@@ -191,6 +192,8 @@ async function serverRounds() {
     check('a shop registers', shopReg.status === 201, shopReg.data);
     const shopId = shopReg.data.shop?.id;
     const shopToken = shopReg.data.token;
+    // A shop starts with no tables and bookings off; it must publish a plan first.
+    await publishTestFloorPlan(call, shopId, shopToken);
 
     const ices = STANDARD_ICE_LEVELS, sugars = STANDARD_SUGAR_LEVELS;
     const placed: { id: string; ice: string; sugar: string }[] = [];

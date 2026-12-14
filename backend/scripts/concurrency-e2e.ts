@@ -10,6 +10,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { publishTestFloorPlan } from './lib/testFloorPlan';
 
 const PORT = 3988;
 const BASE = `http://127.0.0.1:${PORT}/api`;
@@ -57,6 +58,10 @@ async function main() {
     const shopId = shopReg.data.shop?.id;
     const shopToken = shopReg.data.token;
     check('the shop registers', shopReg.status === 201 && shopId, shopReg.data);
+
+    /* Since the floor-plan editor shipped, a shop starts with no tables and bookings
+       switched off, so it has to publish a plan before any of this is possible. */
+    await publishTestFloorPlan(call, shopId, shopToken);
     const guests: { name: string; token: string }[] = [];
     for (let i = 0; i < GUESTS; i++) {
       const r = await call('POST', '/customer/auth/register', { name: `Khách ${i + 1}`, phone: `0908881${String(i).padStart(3, '0')}`, password: 'secret1' });
@@ -87,7 +92,8 @@ async function main() {
       { shop_id: shopId, date: d2, time: '15:00', guests: 2 }, g.token)));
     const seated = auto.filter(r => r.status === 201).map(r => r.data.booking);
     const full = auto.filter(r => r.status === 409 && r.data?.code === 'FULLY_BOOKED');
-    const usable = tables.filter((t: any) => t.seats >= 2).length;
+    // Availability now reports a seat RANGE per table, not a single `seats` count.
+    const usable = tables.filter((t: any) => (t.seats_max ?? t.seats ?? 0) >= 2).length;
     check(`as many guests are seated as there are tables (${Math.min(usable, GUESTS)})`, seated.length === Math.min(usable, GUESTS),
       auto.map(r => `${r.status}:${r.data?.code ?? r.data?.booking?.table_id}`));
     check('the rest are told the shop is full', seated.length + full.length === GUESTS, auto.map(r => r.status));
