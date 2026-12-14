@@ -26,7 +26,7 @@ import type { ShopErrorCode } from '../../shared/apiErrors';
 import { getUserAchievements, syncUserAchievements, getShopLoyalty, expireAndListWalletVouchers, PersonalVoucher } from './achievements';
 import { getUserRank } from './ranks';
 import { ACHIEVEMENTS } from '../../shared/achievements';
-import { sanitizeOrderItem } from '../../shared/orderItem';
+import { sanitizeOrderItem, type BookingOrderItem } from '../../shared/orderItem';
 import { nameWithAddons, pickAddons } from '../../shared/menuAddons';
 import { CoffeeShop } from '../../shared/types';
 import { fitsParty } from '../../shared/floorPlan';
@@ -218,7 +218,7 @@ function resolveVoucher(code: string, shopId: string | undefined, userId: string
 function voucherUsesBy(userId: string, shopId: string, code: string): number {
   const same = (c?: string) => String(c || '').toUpperCase() === code;
   return (
-    db.getBookingsByUserId(userId).filter(b => b.shop_id === shopId && same(b.voucher_applied?.code) && !['cancelled', 'rejected', 'expired'].includes(b.status)).length +
+    db.getBookingsByUserId(userId).filter(b => b.shop_id === shopId && same(b.voucher_applied?.code) && !['rejected', 'expired'].includes(b.status)).length + // cancelling burns the code (owner 14/12/2026)
     db.getOrdersByUserId(userId).filter(o => o.shop_id === shopId && same(o.voucher_code) && o.status !== 'cancelled').length
   );
 }
@@ -260,22 +260,58 @@ function bookingOrder(booking: BookingRecord, shop: CoffeeShop, now: string): Or
  * The booking's voucher re-applied to an edited order. Looked up whatever its status, since this
  * booking already used it; dropped when the new order is under its minimum.
  */
-function editedDiscount(booking: BookingRecord, value: number): { discount: number; dropped: boolean } {
+function editedDiscount(booking: BookingRecord, value: number, lines: PricedLine[] = []): { discount: number; dropped: boolean } {
   const wanted = booking.voucher_applied?.code?.toUpperCase();
   if (!wanted) return { discount: 0, dropped: false };
   const wallet: any[] = (db.findUserById(booking.user_id) as any)?.wallet_vouchers || [];
   const v: any = [...wallet, ...shopVouchersAsRecords(booking.shop_id), ...db.getVouchers().filter(x => !x.shop_id)]
     .find((x: any) => String(x.code).toUpperCase() === wanted);
   if (v?.min_order && value < v.min_order) return { discount: 0, dropped: true };
-  const discount = v ? Math.round(voucherDiscount(v, value)) : booking.discount_amount || 0;
+  const discount = v ? Math.round(voucherDiscount(v, value, lines)) : booking.discount_amount || 0;
+  if (v && !voucherApplies(v, discount)) return { discount: 0, dropped: true };
   return { discount: Math.min(value, discount), dropped: false };
 }
 
-function voucherDiscount(voucher: any, orderValue: number): number {
+/** An order line priced by the server, for vouchers that give an item. */
+type PricedLine = { product_id?: string; price: number; quantity: number };
+/** Buy-one-get-one only gives an item under this price, in TWD, the standard for now (owner 14/12/2026). */
+const GIFT_ITEM_UNDER = 150;
+
+function voucherDiscount(voucher: any, orderValue: number, lines: PricedLine[] = []): number {
   if (voucher.discount_type === 'percent') return Math.min((orderValue * voucher.discount_value) / 100, voucher.max_discount || 999999);
   if (voucher.discount_type === 'fixed') return voucher.discount_value;
-  if (voucher.discount_type === 'bogo') return Math.min(45000, orderValue);
+  if (voucher.discount_type === 'bogo') {
+    // One unit of an item ordered at least twice (the cheapest such), under the gift cap.
+    const prices = lines.filter(l => l.quantity >= 2 && l.price < GIFT_ITEM_UNDER).map(l => l.price);
+    return prices.length ? Math.min(...prices) : 0;
+  }
+  // The gift item must be in the order; lines come from the live menu, so it is on sale.
+  if (voucher.discount_type === 'free_item') return lines.find(l => voucher.free_item_id && l.product_id === voucher.free_item_id)?.price || 0;
   return 0;
+}
+/** A voucher that gives an item but found none to give is refused, not applied for 0 (no use counted). */
+const voucherApplies = (v: any, discount: number) => !['bogo', 'free_item'].includes(v.discount_type) || discount > 0;
+
+/**
+ * A booking pre-order priced from the shop's live menu (RWD-38): the prices and subtotal the
+ * client sends are ignored. undefined without items, null when an item is unknown or off.
+ */
+function pricedPreorder(shopId: string, raw: any): { items: BookingOrderItem[]; subtotal: number; lines: PricedLine[] } | null | undefined {
+  if (!raw || !Array.isArray(raw.items) || !raw.items.length) return undefined;
+  const menu = db.getShopCollection(shopId, 'menu') as any[];
+  const items: BookingOrderItem[] = [];
+  const lines: PricedLine[] = [];
+  for (const it of raw.items.slice(0, 50).map(sanitizeOrderItem)) {
+    // By id; by name for bookings made before items carried their id.
+    const p = menu.find(m => (it.id ? m.id === it.id : m.name === it.name) && m.isAvailable !== false && m.stock !== 0);
+    if (!p) return null;
+    const size = p.allowSizeCustomization ? p.sizeOptions?.find((s: any) => s.sizeCode === it.size) : undefined;
+    const base = size ? size.price : p.allowSizeCustomization && p.sizeOptions?.length ? Math.min(...p.sizeOptions.map((s: any) => s.price)) : p.price;
+    const extra = (it.addons || []).reduce((t, name) => t + (((p.addonGroups || []) as any[]).flatMap(g => g.options || []).find((o: any) => o.name === name)?.price || 0), 0);
+    items.push({ ...it, id: p.id, name: it.name || p.name, price: base + extra });
+    lines.push({ product_id: p.id, price: base + extra, quantity: it.quantity });
+  }
+  return { items, subtotal: lines.reduce((t, l) => t + l.price * l.quantity, 0), lines };
 }
 
 export function registerCoreRoutes(app: Express) {
@@ -851,13 +887,16 @@ export function registerCoreRoutes(app: Express) {
       const body = req.body || {};
       const { shop_id, date, time, note, order, payment_method, deposit_fee, grand_total } = body;
       // Discounts are recomputed on the server from a real, usable voucher.
+      const priced = pricedPreorder(String(shop_id || ''), order);
+      if (priced === null) return res.status(400).json({ error: 'Món không tồn tại hoặc đang tắt', code: 'PRODUCT_NOT_FOUND' });
       let voucher_applied: any = undefined;
       let discount_amount = 0;
       if (body.voucher_applied?.code) {
         const v = resolveVoucher(body.voucher_applied.code, String(shop_id || ''), req.user!.userId);
-        const orderValue = (Number(order?.subtotal) || 0) + (Number(deposit_fee) || 0);
-        if (v && (!v.min_order || orderValue >= v.min_order)) {
-          discount_amount = Math.round(voucherDiscount(v, orderValue));
+        const orderValue = (priced?.subtotal || 0) + (Number(deposit_fee) || 0);
+        const d = v ? Math.round(voucherDiscount(v, orderValue, priced?.lines)) : 0;
+        if (v && (!v.min_order || orderValue >= v.min_order) && voucherApplies(v, d)) {
+          discount_amount = d;
           voucher_applied = { code: v.code, discount: discount_amount, label: v.title };
         }
       }
@@ -1001,13 +1040,7 @@ export function registerCoreRoutes(app: Express) {
         // Trust boundary: the client sends whatever it likes, so keep only known fields and
         // store the RAW option values. A pre-joined sentence would freeze the guest's
         // language into the order, and the shop could never show it in its own.
-        order: order && Array.isArray(order.items) && order.items.length > 0
-          ? {
-              items: order.items.slice(0, 50).map(sanitizeOrderItem),
-              subtotal: Number(order.subtotal) || undefined,
-              total: Number(order.total) || 0
-            }
-          : undefined,
+        order: priced ? { items: priced.items, subtotal: priced.subtotal, total: priced.subtotal } : undefined,
         voucher_applied,
         payment_method: payment_method ? String(payment_method) : 'at_store',
         // No payment provider callback is wired up here. A chosen online method is not
@@ -1015,7 +1048,7 @@ export function registerCoreRoutes(app: Express) {
         payment_status: payment_method && payment_method !== 'at_store' ? 'pending_online' : 'pending_store',
         deposit_fee: Number(deposit_fee) || 0,
         discount_amount,
-        grand_total: Math.max(0, (Number(order?.subtotal) || 0) + (Number(deposit_fee) || 0) - discount_amount),
+        grand_total: Math.max(0, (priced?.subtotal || 0) + (Number(deposit_fee) || 0) - discount_amount),
         status_history: [
           { status: 'pending', at: now, by: 'customer' },
           ...(autoConfirm ? [{ status: 'confirmed' as BookingStatus, at: now, by: 'system' as const }] : [])
@@ -1036,6 +1069,7 @@ export function registerCoreRoutes(app: Express) {
         const pv = wallet.find((v: PersonalVoucher) => v.status === 'active' && v.code.toUpperCase() === appliedCode.toUpperCase());
         if (pv && u) {
           pv.status = 'used';
+          pv.used_at = new Date().toISOString();
           db.updateUser(u.id, { wallet_vouchers: wallet } as any);
         } else {
           // shortcut: a later cancel does not give the use back; add a decrement if shops ask.
@@ -1230,8 +1264,9 @@ export function registerCoreRoutes(app: Express) {
     let appliedCode: string | undefined;
     if (voucher_code) {
       const voucher = resolveVoucher(String(voucher_code), shop.id, req.user!.userId);
-      if (voucher && !voucher.personal && (!voucher.min_order || subtotal >= voucher.min_order)) {
-        discount = Math.round(Math.min(voucherDiscount(voucher, subtotal), subtotal));
+      const d = voucher ? Math.round(Math.min(voucherDiscount(voucher, subtotal, formattedItems), subtotal)) : 0;
+      if (voucher && !voucher.personal && (!voucher.min_order || subtotal >= voucher.min_order) && voucherApplies(voucher, d)) {
+        discount = d;
         appliedCode = voucher.code;
       }
     }
@@ -1247,6 +1282,8 @@ export function registerCoreRoutes(app: Express) {
       user_id: req.user!.userId,
       user_name: user?.name || req.user!.name,
       table_id,
+      // The voucher belongs to the order, and the order to the party at that table: it follows them on a move (owner 14/12/2026).
+      ...(typeof table_id === 'string' && sessionAtTable(shop.id, table_id) ? { session_id: sessionAtTable(shop.id, table_id)!.id } : {}),
       items: formattedItems,
       subtotal,
       discount,
@@ -1277,14 +1314,19 @@ export function registerCoreRoutes(app: Express) {
   });
 
   app.post('/api/vouchers/validate', optionalAuthenticateToken, (req: AuthRequest, res: Response) => {
-    const { code, shop_id, order_value = 0 } = req.body || {};
+    const { code, shop_id, order_value = 0, items } = req.body || {};
     if (!code) return res.status(400).json({ error: 'Vui lòng cung cấp mã voucher' });
     const voucher = resolveVoucher(code, shop_id, req.user?.accountType === 'customer' ? req.user.userId : undefined);
     if (!voucher) return res.status(404).json({ error: 'Mã giảm giá không hợp lệ, đã dùng hoặc đã hết hạn' });
     if (voucher.min_order && Number(order_value) < voucher.min_order) {
       return res.status(400).json({ error: `Đơn hàng tối thiểu để áp dụng mã là ${voucher.min_order.toLocaleString('vi-VN')}đ` });
     }
-    res.json({ valid: true, voucher, calculatedDiscount: Math.round(voucherDiscount(voucher, Number(order_value) || 0)) });
+    const priced = shop_id ? pricedPreorder(String(shop_id), { items }) : undefined;
+    const calculatedDiscount = Math.round(voucherDiscount(voucher, Number(order_value) || 0, priced?.lines));
+    if (!voucherApplies(voucher, calculatedDiscount)) {
+      return res.status(400).json({ error: 'Đơn chưa có món được tặng của mã này', code: 'VOUCHER_NO_GIFT_ITEM' });
+    }
+    res.json({ valid: true, voucher, calculatedDiscount });
   });
 
   /**
@@ -1906,12 +1948,11 @@ export function registerCoreRoutes(app: Express) {
       const refusal = tableChangeRefusal({ ...booking, guests }, tableId, slotDuration(shop));
       if (refusal) return res.status(refusal.status).json(refusal);
     }
-    const raw = req.body?.order;
-    const order = raw && Array.isArray(raw.items) && raw.items.length > 0
-      ? { items: raw.items.slice(0, 50).map(sanitizeOrderItem), subtotal: Number(raw.subtotal) || undefined, total: Number(raw.total) || 0 }
-      : undefined;
+    const priced = pricedPreorder(shop.id, req.body?.order);
+    if (priced === null) return res.status(400).json({ error: 'Món không tồn tại hoặc đang tắt', code: 'PRODUCT_NOT_FOUND' });
+    const order = priced ? { items: priced.items, subtotal: priced.subtotal, total: priced.subtotal } : undefined;
     const value = (order?.subtotal || 0) + (booking.deposit_fee || 0);
-    const { discount, dropped } = editedDiscount(booking, value);
+    const { discount, dropped } = editedDiscount(booking, value, priced?.lines);
     if (dropped && req.body?.accept_voucher_drop !== true) {
       return res.status(409).json({ error: 'Mã giảm giá không còn áp dụng cho đơn mới', code: 'VOUCHER_DROPPED', detail: { code: booking.voucher_applied!.code } });
     }
@@ -2074,6 +2115,32 @@ export function registerCoreRoutes(app: Express) {
     }
     publish([topics.user(order.user_id)], 'order', { action: 'updated', order: updated });
     res.json({ message: 'Đã cập nhật trạng thái đơn hàng', order: updated });
+  });
+
+  /**
+   * Refund a paid order in full (owner 14/12/2026): manager and up, with a reason, audit-logged.
+   * The order stays paid in its history and leaves revenue. Mobler points come from visits,
+   * reviews and missions, never purchases, so they stand as before the sale; credit is untouched.
+   */
+  app.post('/api/merchant/orders/:id/refund', ...shopOnly, (req: AuthRequest, res: Response) => {
+    const order = db.getRawDb().orders.find(o => o.id === req.params.id);
+    if (!order || !canManageShop(req.user, order.shop_id)) return res.status(404).json({ error: 'Không tìm thấy đơn', code: 'ORDER_NOT_FOUND' });
+    if (order.refund) return res.json({ order, unchanged: true });
+    if (order.status !== 'paid' || order.payment_status !== 'paid') {
+      return res.status(409).json({ error: 'Chỉ hoàn tiền được đơn đã thanh toán', code: 'ORDER_NOT_PAID' });
+    }
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    if (!reason) return res.status(400).json({ error: 'Vui lòng nhập lý do hoàn tiền', code: 'REFUND_REASON_REQUIRED' });
+    const staff = staffAllowed(req, res, order.shop_id, 'order.refund');
+    if (staff === false) return;
+    const by = staff ? `staff:${staff.id}` : `shop:${req.user!.userId}`;
+    order.refund = { amount: order.total, reason, by, at: new Date().toISOString() };
+    order.payment_status = 'refunded';
+    db.saveDatabase();
+    audit(req, order.shop_id, staff, { action: 'order.refund', entity: 'order', entity_id: order.id, reason, before: { payment_status: 'paid', total: order.total }, after: { payment_status: 'refunded', refunded: order.total } });
+    if (order.user_id) publish([topics.user(order.user_id)], 'order', { action: 'updated', order });
+    publish([topics.shop(order.shop_id)], 'order', { action: 'updated', order });
+    res.json({ order });
   });
 
   app.post('/api/merchant/reviews/:id/reply', ...shopOnly, (req: AuthRequest, res: Response) => {

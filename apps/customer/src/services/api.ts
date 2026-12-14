@@ -317,10 +317,11 @@ class ApiService {
     return this.request<{ vouchers: VoucherData[] }>(`/vouchers${shopId ? `?shopId=${shopId}` : ''}`);
   }
 
-  public async validateVoucher(code: string, shop_id?: string, order_value?: number) {
+  /** `items`: the cart, so vouchers that give an item (buy-one-get-one, free item) are priced by the server. */
+  public async validateVoucher(code: string, shop_id?: string, order_value?: number, items?: { id: string; quantity: number }[]) {
     return this.request<{ valid: boolean; voucher: VoucherData; calculatedDiscount: number }>('/vouchers/validate', {
       method: 'POST',
-      body: JSON.stringify({ code, shop_id, order_value })
+      body: JSON.stringify({ code, shop_id, order_value, items })
     });
   }
 

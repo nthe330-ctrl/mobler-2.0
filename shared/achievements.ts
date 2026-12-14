@@ -101,7 +101,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardLabel: label(800, 'Voucher Mua 1 Tặng 1'),
     reward: {
       points: 800,
-      voucher: { title: 'Thưởng Thợ Săn Bình Minh', description: 'Mua 1 tặng 1 thức uống (đơn từ 90.000đ)', discount_type: 'bogo', discount_value: 100, min_order: 90000, valid_days: 45 }
+      voucher: { title: 'Thưởng Thợ Săn Bình Minh', description: 'Mua 1 tặng 1 thức uống (món dưới 150 NT$)', discount_type: 'bogo', discount_value: 100, min_order: 0, valid_days: 45 }
     }
   },
   {

@@ -186,6 +186,8 @@ async function main() {
     // ============================================================ Revenue is recognized only after shop settlement
     console.log('\n2b. Pre-orders reach the shop, but revenue waits for actual payment');
     const revenueDate = isoInDays(3);
+    // Pre-orders are priced from the shop's menu (RWD-38), so the item must be on it.
+    await call('PUT', `/merchant/shops/${shopId}/menu`, { items: [{ id: 'test-item', name: 'Món kiểm thử', price: 12000, isAvailable: true }] }, S1);
     const revenueBooking = await call('POST', '/bookings', {
       shop_id: shopId, date: revenueDate, time: '18:00', guests: 2, table_id: 't1', payment_method: 'at_store',
       order: { items: [{ name: 'Món kiểm thử', quantity: 1, price: 12000 }], subtotal: 12000, total: 12000 }

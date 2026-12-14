@@ -2,6 +2,8 @@ import { menuOptionLabel } from './menuOptions';
 
 /** One pre-ordered item as stored on a booking. Options are RAW menu values, never labels. */
 export interface BookingOrderItem {
+  /** The menu item; the server prices the line from it. */
+  id?: string;
   name: string;
   quantity: number;
   price: number;
@@ -41,6 +43,7 @@ const num = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Numb
 /** Trust boundary: keep only known fields from a client-sent order item. */
 export function sanitizeOrderItem(raw: any): BookingOrderItem {
   return {
+    id: str(raw?.id, 60),
     name: str(raw?.name, 120) || '',
     quantity: Math.max(1, Math.min(99, Math.floor(num(raw?.quantity)) || 1)),
     price: num(raw?.price),

@@ -185,6 +185,7 @@ export default function PromotionsVoucherView() {
   const moneyStep = minorUnit(currency);
   // Vouchers are created by this shop and stored on the server; a new shop has none.
   const { items: rawVouchers, setItems: setVouchers, loading: vouchersLoading, error: vouchersError, shopId } = useShopCollection<Voucher>('vouchers');
+  const { items: menuItems } = useShopCollection<{ id: string; name: string; price: number }>('menu');
   const vouchers = rawVouchers.map(v => ({
     ...v,
     applyToAllCustomers: v.applyToAllCustomers ?? (v.targetAudience === 'all'),
@@ -220,6 +221,7 @@ export default function PromotionsVoucherView() {
     status: 'active' as VoucherStatus,
     bannerImage: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=600&q=80',
     applicableCategory: 'all',
+    freeItemId: '',
     tags: [SEEDED_DEFAULTS.tag] as string[],
     newTagInput: ''
   });
@@ -334,6 +336,7 @@ export default function PromotionsVoucherView() {
       status: 'active',
       bannerImage: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=600&q=80',
       applicableCategory: 'all',
+      freeItemId: '',
       tags: [t('shop.promo.tagNewOffer')],
       newTagInput: ''
     });
@@ -365,6 +368,7 @@ export default function PromotionsVoucherView() {
       status: vc.status,
       bannerImage: vc.bannerImage || 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=600&q=80',
       applicableCategory: vc.applicableCategory || 'all',
+      freeItemId: vc.freeItemId || '',
       tags: vc.tags ? [...vc.tags] : [],
       newTagInput: ''
     });
@@ -470,6 +474,7 @@ export default function PromotionsVoucherView() {
             status: formData.status,
             bannerImage: formData.bannerImage,
             applicableCategory: formData.applicableCategory,
+            freeItemId: formData.discountType === 'free_item' ? formData.freeItemId : undefined,
             tags: formData.tags
           };
         }
@@ -497,6 +502,7 @@ export default function PromotionsVoucherView() {
         status: formData.status,
         bannerImage: formData.bannerImage,
         applicableCategory: formData.applicableCategory,
+        freeItemId: formData.discountType === 'free_item' ? formData.freeItemId : undefined,
         tags: formData.tags
       };
       setVouchers(prev => [newVoucher, ...prev]);
@@ -1158,6 +1164,18 @@ export default function PromotionsVoucherView() {
                         </button>
                       ))}
                     </div>
+                    {formData.discountType === 'free_item' && (
+                      // The gift is one menu item; its price is what the voucher takes off.
+                      <select required value={formData.freeItemId} aria-label={t('shop.promo.freeItemPick')}
+                        onChange={e => {
+                          const item = menuItems.find(m => m.id === e.target.value);
+                          setFormData({ ...formData, freeItemId: e.target.value, discountValue: item?.price || 0 });
+                        }}
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold">
+                        <option value="">{t('shop.promo.freeItemPick')}</option>
+                        {menuItems.map(m => <option key={m.id} value={m.id}>{m.name} · {money(m.price)}</option>)}
+                      </select>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">

@@ -131,7 +131,9 @@ const ed = await makeShop(x, 'Sửa lượt đặt');
 const [e1, e2, e3] = await Promise.all([1, 2, 3].map(() => makeCustomer(x)));
 tick(x, '10:00');
 db.setShopCollection(ed.id, 'vouchers', [{ id: 'v-min', code: 'GIAM20', title: 'Giảm 20k', status: 'active', discountType: 'fixed', discountValue: 20000, minOrderValue: 100000 }]);
-const item = (price: number, quantity = 1) => ({ name: 'Trà sữa', price, quantity });
+// Pre-orders are priced from the menu (RWD-38): one menu item per price used below.
+await rawCall('PUT', `/merchant/shops/${ed.id}/menu`, { items: [{ id: 'm60', name: 'Trà sữa', price: 60000, isAvailable: true }, { id: 'm50', name: 'Trà sữa nhỏ', price: 50000, isAvailable: true }] }, ed.T);
+const item = (price: number, quantity = 1) => ({ id: price === 50000 ? 'm50' : 'm60', name: 'Trà sữa', price, quantity });
 const made = await call('POST', '/bookings', { shop_id: ed.id, date: D, time: '18:00', guests: 2, table_id: 't1',
   order: { items: [item(60000, 2)], subtotal: 120000, total: 100000 }, voucher_applied: { code: 'GIAM20' } }, e1.T);
 const eb = made.data.booking.id as string;
@@ -181,6 +183,7 @@ void other2;
 
 console.log('\n[BKG-15 biến thể: các cách sửa khác]');
 const vs = await makeShop(x, 'Sửa biến thể');
+await rawCall('PUT', `/merchant/shops/${vs.id}/menu`, { items: [{ id: 'tra', name: 'Trà', price: 30000, isAvailable: true }, { id: 'banh', name: 'Bánh', price: 20000, isAvailable: true }] }, vs.T);
 const [v1, v2, v3, v4] = await Promise.all([1, 2, 3, 4].map(() => makeCustomer(x)));
 tick(x, '10:00');
 const req = (id: string, body: Record<string, unknown>, c = v1) => call('POST', `/bookings/${id}/change-request`, body, c.T);

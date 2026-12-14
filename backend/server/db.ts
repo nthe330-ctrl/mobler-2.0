@@ -129,9 +129,13 @@ export interface OrderRecord {
   total: number;
   status: 'pending' | 'preparing' | 'served' | 'paid' | 'cancelled';
   payment_method: 'cash' | 'momo' | 'vnpay' | 'card';
-  payment_status: 'pending' | 'paid';
+  payment_status: 'pending' | 'paid' | 'refunded';
   /** Shop/system voucher applied to this order, so per-customer limits can count uses. */
   voucher_code?: string;
+  /** Orders merged in keep their own discount and code (owner 14/12/2026). */
+  merged_vouchers?: { order_code: string; voucher_code?: string; discount: number }[];
+  /** Money given back after payment. The order stays paid in its history; it no longer counts as revenue. */
+  refund?: { amount: number; reason: string; by: string; at: string };
   note?: string;
   /** Who rang it up at the till (staff PIN session), when one was used. */
   staff_id?: string;

@@ -31,7 +31,7 @@ const V = (code: string, o: Record<string, unknown>) => ({
 const VOUCHERS = [
   V('P10', { discountType: 'percent', discountValue: 10, maxDiscountAmount: 50, minOrderValue: 200 }),
   V('F80', { discountType: 'fixed', discountValue: 80, minOrderValue: 300 }),
-  V('FREE-C', { discountType: 'free_item', discountValue: 60, applicableCategory: 'c' }),
+  V('FREE-C', { discountType: 'free_item', discountValue: 60, freeItemId: 'c' }),
   V('EXPIRED', { discountValue: 10, endDate: '2027-03-01' }),
   V('FUTURE', { discountValue: 10, startDate: '2027-04-01' })
 ];
@@ -187,14 +187,21 @@ sc(16, 'Cộng nhiều loại điểm', async x => {
     'mỗi nguồn truy vết được (lượt đặt, review.booking_id, mission đã mở)');
 });
 sc(17, 'Hoàn tiền sau mua', async x => {
+  // Owner's decision 14/12/2026: refund; points back to before the sale, credit unchanged.
   const s = await shop(x); const u = await makeCustomer(x);
-  const o = (await order(u, s, [['a', 3]])).data.order;
+  const id = await visit(x, u, s); if (!id) return;
+  const o = (await order(u, s, [['a', 3]], undefined, { table_id: 't4a' })).data.order;
   await call('PUT', `/merchant/orders/${o.id}/status`, { status: 'paid' }, s.T);
-  const back = await call('PUT', `/merchant/orders/${o.id}/status`, { status: 'cancelled', reason: 'hoàn tiền' }, s.T);
-  const r = (await rawCall('GET', '/me/rewards', undefined, u.T)).data;
-  x.expect(Object.keys(r).every(k => !/loyalty|shop_points/i.test(k)) && (await points(u)) === 0, 'không có/không tạo điểm loyalty của quán, điểm không đổi');
-  x.expect(back.status === 200, 'ghi nhận hoàn tiền cho đơn đã trả', [back.status, back.data.code]);
-  if (back.status !== 200) missing(x, 'hoàn tiền (refund) cho đơn đã thanh toán');
+  const p0 = await points(u), c0 = score(u);
+  x.expect((await call('POST', `/merchant/orders/${o.id}/refund`, { reason: 'khách trả món' }, s.T, s.C)).status === 403, 'thu ngân không hoàn được');
+  x.expect((await call('POST', `/merchant/orders/${o.id}/refund`, {}, s.T, s.M)).data.code === 'REFUND_REASON_REQUIRED', 'phải có lý do');
+  const r = await call('POST', `/merchant/orders/${o.id}/refund`, { reason: 'khách trả món' }, s.T, s.M);
+  const again = await call('POST', `/merchant/orders/${o.id}/refund`, { reason: 'lần nữa' }, s.T, s.M);
+  x.expect(r.status === 200 && r.data.order.payment_status === 'refunded' && r.data.order.refund.amount === 300 && again.data.unchanged, 'quản lý hoàn 300, bấm lại không hoàn lần hai', [r.status, r.data.code]);
+  x.expect(audits(s).filter((e: any) => e.action === 'order.refund').length === 1, 'nhật ký hoàn tiền');
+  x.expect((await points(u)) === p0 && score(u) === c0, 'điểm như trước giao dịch (mua hàng không sinh điểm), credit không đổi', [p0, await points(u)]);
+  const rw = (await rawCall('GET', '/me/rewards', undefined, u.T)).data;
+  x.expect(Object.keys(rw).every(k => !/loyalty|shop_points/i.test(k)), 'không tạo điểm loyalty của quán');
 });
 
 // ---------- B. Vouchers ----------
@@ -288,12 +295,19 @@ sc(31, 'Voucher cá nhân', async x => {
   const a = await bookWith(ua, s, 't4a', '18:00', [{ id: 'a', name: 'Cà phê A', price: 100, quantity: 3 }], 'MINE-A');
   x.expect(vb.status === 404 && !listB.some((z: any) => z.code === 'MINE-A'), 'B không thấy, không dùng được voucher của A', vb.status);
   x.expect(a.data.booking?.discount_amount === 50 && wallet(ua)[0].status === 'used', 'A dùng được, voucher thành đã dùng', [a.status, a.data.booking?.discount_amount]);
+  const shown = (await rawCall('GET', '/me/rewards', undefined, ua.T)).data.vouchers;
+  tick(x, '10:00', '2027-03-18');
+  const later = (await rawCall('GET', '/me/rewards', undefined, ua.T)).data.vouchers;
+  x.expect(shown.some((v: any) => v.code === 'MINE-A' && v.status === 'used') && !later.some((v: any) => v.code === 'MINE-A'), 'ví: hiện "đã dùng" trong tuần, sau 1 tuần thì xoá', [shown.length, later.length]);
 });
 sc(32, 'BOGO đúng món', async x => {
+  // Owner's decision 14/12/2026: buy one get one gives one item under 150 NT$.
   const s = await shop(x); const u = await makeCustomer(x);
   giveWallet(u, { code: 'B1G1', discount_type: 'bogo', discount_value: 100, min_order: 0 });
-  const r = await bookWith(u, s, 't4a', '18:00', [{ id: 's', name: 'Cà phê đặc biệt', price: 450, quantity: 2 }], 'B1G1');
-  x.expect(r.data.booking?.discount_amount === 450 && r.data.booking?.grand_total === 450, '2 × 450: tặng đúng một ly (giảm 450)', [r.data.booking?.discount_amount, r.data.booking?.grand_total]);
+  const big = await bookWith(u, s, 't4a', '18:00', [{ id: 's', name: 'Cà phê đặc biệt', price: 450, quantity: 2 }], 'B1G1');
+  x.expect(!big.data.booking?.discount_amount && wallet(u)[0].status === 'active', '2 × 450: món từ 150 trở lên không được tặng, mã không bị trừ', [big.data.booking?.discount_amount, wallet(u)[0].status]);
+  const ok = await bookWith(u, s, 't4b', '19:00', [{ id: 'a', name: 'Cà phê A', price: 100, quantity: 2 }], 'B1G1');
+  x.expect(ok.data.booking?.discount_amount === 100 && ok.data.booking?.grand_total === 100, '2 × Cà phê A 100: tặng một ly', [ok.data.booking?.discount_amount, ok.data.booking?.grand_total]);
 });
 sc(33, 'BOGO khác giá', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
@@ -315,14 +329,15 @@ sc(35, 'Món tặng không còn bán', async x => {
   x.expect(!r.data.order?.voucher_code && voucher(s, 'FREE-C').usedCount === 0, 'từ chối ưu đãi, không tiêu lượt', [...disc(r), voucher(s, 'FREE-C').usedCount]);
 });
 sc(36, 'Huỷ booking dùng voucher', async x => {
+  // Owner's decision 14/12/2026: cancelling burns the code.
   const s = await shop(x); const u = await makeCustomer(x);
-  const r = await bookWith(u, s, 't4a', '18:00', [{ id: 'a', name: 'Cà phê A', price: 100, quantity: 3 }], 'P10');
+  addVoucher(s, V('ONCE', { discountValue: 10, perCustomerLimit: 1 }));
+  const r = await bookWith(u, s, 't4a', '18:00', [{ id: 'a', name: 'Cà phê A', price: 100, quantity: 3 }], 'ONCE');
   const id = r.data.booking.id;
   await call('PUT', `/merchant/bookings/${id}/status`, { status: 'confirmed' }, s.T);
   await call('PUT', `/bookings/${id}/cancel`, {}, u.T);
-  x.expect(bk(id).status === 'cancelled' && (await points(u)) === 0, 'huỷ, không điểm');
-  x.expect(voucher(s, 'P10').usedCount === 0 || !!(bk(id) as any).voucher_released, 'lượt voucher được trả lại hoặc có ghi nhận giữ/nhả', voucher(s, 'P10').usedCount);
-  x.note('chưa có quyết định: huỷ có trả lại lượt voucher không (hiện không trả, không ghi lịch sử)');
+  const again = await validate(u, s, 'ONCE', 300);
+  x.expect(bk(id).status === 'cancelled' && (await points(u)) === 0 && voucher(s, 'ONCE').usedCount === 1 && again.status === 404, 'huỷ: mã mất theo, không dùng lại được, không điểm', [voucher(s, 'ONCE').usedCount, again.status]);
 });
 sc(37, 'Sửa đơn làm rớt minimum', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
@@ -345,10 +360,13 @@ sc(38, 'Modifier rồi voucher phần trăm', async x => {
 
 // ---------- C. Ordering, tables, split/merge with offers ----------
 sc(39, 'Gọi thêm sau khi áp voucher (POS)', async x => {
+  // Owner's decision 14/12/2026: codes are for Mobler guests on the phone app only, never typed at the till.
   const s = await shop(x);
   const r = await call('POST', `/merchant/shops/${s.id}/pos-orders`, { table_id: 't4a', items: [{ product_id: 'a', quantity: 3 }], voucher_code: 'P10' }, s.T);
-  x.expect(r.data.order?.discount === 30, 'quầy POS áp được P10', [r.status, r.data.order?.discount]);
-  if (!(r.data.order?.discount > 0)) missing(x, 'áp voucher tại POS (thu ngân không nhập được mã của khách)');
+  x.expect(r.status === 201 && r.data.order.discount === 0 && voucher(s, 'P10').usedCount === 0, 'quầy không nhận mã, không tiêu lượt', [r.status, r.data.order?.discount]);
+  const u = await makeCustomer(x);
+  const a = (await order(u, s, [['a', 3]], 'P10', { table_id: 't4a' })).data.order, b = (await order(u, s, [['a', 1]], undefined, { table_id: 't4a' })).data.order;
+  x.expect(a.discount === 30 && b.discount === 0 && voucher(s, 'P10').usedCount === 1, 'khách gọi thêm trên app: đơn mới không nhân giảm giá, mã ghi một lần', [a.discount, b.discount]);
 });
 sc(40, 'Chuyển bàn còn giữ khách và đơn', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
@@ -417,14 +435,15 @@ sc(46, 'Gộp hai order cùng P10', async x => {
   const seed = (await posOrder(s, 't4a', [['c', 1]])).data.order;
   const [o1, o2] = seedDiscounted(s, seed.session_id, [['P10', 30], ['P10', 30]]);
   const r = await call('POST', `/merchant/shops/${s.id}/orders/${o2.id}/merge`, { into_order_id: o1.id }, s.T);
-  x.expect(r.status !== 200 || r.data.order.discount === 50, '600 gộp: giảm tính lại một lần = 50 (trần), không phải 30 + 30', [r.status, r.data.order?.discount, r.data.order?.total]);
+  // Owner's decision 14/12/2026: each part keeps its own discount.
+  x.expect(r.status === 200 && r.data.order.discount === 60 && r.data.order.total === 540 && r.data.order.merged_vouchers?.[0]?.voucher_code === 'P10', 'mỗi phần giữ giảm giá của mình (30 + 30), truy vết được', [r.status, r.data.order?.discount, r.data.order?.total]);
 });
 sc(47, 'Gộp hai order khác voucher', async x => {
   const s = await shop(x);
   const seed = (await posOrder(s, 't4a', [['c', 1]])).data.order;
   const [o1, o2] = seedDiscounted(s, seed.session_id, [['P10', 30], ['F80', 80]]);
   const r = await call('POST', `/merchant/shops/${s.id}/orders/${o2.id}/merge`, { into_order_id: o1.id }, s.T);
-  x.expect(r.status !== 200, 'từ chối hoặc tính lại minh bạch (không cộng mù, không mất mã F80)', [r.status, r.data.order?.discount, r.data.order?.voucher_code]);
+  x.expect(r.status === 200 && r.data.order.discount === 110 && r.data.order.voucher_code === 'P10' && r.data.order.merged_vouchers?.some((m: any) => m.voucher_code === 'F80' && m.discount === 80), 'P10 giữ 30, F80 giữ 80, không mất mã', [r.status, r.data.order?.discount, r.data.order?.merged_vouchers]);
 });
 sc(48, 'Gộp order khác phiên', async x => {
   const s = await shop(x);

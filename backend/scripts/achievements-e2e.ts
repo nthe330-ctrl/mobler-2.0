@@ -193,16 +193,18 @@ async function main() {
     console.log('\nReward vouchers are personal and single-use');
     const anon = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 100000 });
     check('other people cannot use the voucher', anon.status === 404);
-    const ok = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 100000 }, T);
-    check('owner can validate it', ok.status === 200 && ok.data.calculatedDiscount > 0, ok.data);
-    const low = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 20000 }, T);
-    check('minimum order enforced', low.status === 400);
+    // Buy one get one gives one item under 150 NT$ (owner 14/12/2026); prices come from the menu.
+    await call('PUT', `/merchant/shops/${shopId}/menu`, { items: [{ id: 'coffee', name: 'Cà phê', price: 100, isAvailable: true }, { id: 'big', name: 'Cà phê lớn', price: 200, isAvailable: true }] }, S);
+    const ok = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 200, items: [{ id: 'coffee', quantity: 2 }] }, T);
+    check('owner can validate it: one coffee free', ok.status === 200 && ok.data.calculatedDiscount === 100, ok.data);
+    const low = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 400, items: [{ id: 'big', quantity: 2 }] }, T);
+    check('an item from 150 NT$ is not given', low.status === 400 && low.data.code === 'VOUCHER_NO_GIFT_ITEM', low.data);
     const used = await call('POST', '/bookings', {
       shop_id: shopId, date: isoInDays(3), time: '10:00', table_id: 't4', guests: 2,
-      order: { items: [{ name: 'Cà phê', quantity: 2, price: 45000 }], subtotal: 90000, total: 90000 },
+      order: { items: [{ id: 'coffee', name: 'Cà phê', quantity: 2, price: 1 }], subtotal: 2, total: 2 },
       deposit_fee: 20000, voucher_applied: { code: dawnVoucher.code, discount: 999999 }, discount_amount: 999999, grand_total: 1
     }, T);
-    check('discount recomputed by the server (not client-supplied)', used.data.booking.discount_amount === 45000 && used.data.booking.grand_total === 65000, used.data.booking);
+    check('prices and discount recomputed by the server (not client-supplied)', used.data.booking.discount_amount === 100 && used.data.booking.grand_total === 20100, used.data.booking);
     const r3 = await call('GET', '/me/rewards', undefined, T);
     check('voucher marked used', r3.data.vouchers[0].status === 'used');
     const again = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 100000 }, T);

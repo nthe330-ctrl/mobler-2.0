@@ -393,6 +393,11 @@ export function registerSessionRoutes(app: Express, h: typeof hooks) {
     into.subtotal += from.subtotal;
     into.discount += from.discount;
     into.total += from.total;
+    // Each part keeps its own discount and code; nothing is recomputed on the merged total.
+    if (from.discount || from.voucher_code || from.merged_vouchers?.length) {
+      into.merged_vouchers = [...(into.merged_vouchers || []), ...(from.merged_vouchers || []),
+        ...(from.discount || from.voucher_code ? [{ order_code: from.order_code, voucher_code: from.voucher_code, discount: from.discount }] : [])];
+    }
     from.merged_into = into.id;
     db.updateOrderStatus(from.id, 'cancelled', by(req), `merged into ${into.order_code}`);
     audit(req, req.params.id, staff, { action: 'order.merge', entity: 'order', entity_id: into.id, before, after: { total: into.total, merged: from.id } });

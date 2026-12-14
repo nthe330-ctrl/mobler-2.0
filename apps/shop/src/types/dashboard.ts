@@ -108,6 +108,8 @@ export interface Voucher {
   status: VoucherStatus;
   bannerImage?: string;
   applicableCategory?: string;
+  /** free_item: the menu item given; its price is the discount. */
+  freeItemId?: string;
   tags?: string[];
 }
 

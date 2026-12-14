@@ -10,7 +10,7 @@ import type { AvailabilityTable } from '@shared/booking';
 
 type Method = 'cash' | 'card' | 'momo' | 'vnpay';
 interface Line { key: string; product_id: string; size?: string; name: string; price: number; quantity: number }
-interface PosOrder { id: string; source?: 'walk_in'; order_code: string; table_id?: string; booking_id?: string; session_id?: string; discount?: number; items: { name: string; price: number; quantity: number }[]; total: number; currency_code?: string; status: string; payment_method: Method; created_at: string }
+interface PosOrder { refund?: { amount: number; reason: string }; payment_status?: string; id: string; source?: 'walk_in'; order_code: string; table_id?: string; booking_id?: string; session_id?: string; discount?: number; items: { name: string; price: number; quantity: number }[]; total: number; currency_code?: string; status: string; payment_method: Method; created_at: string }
 
 const METHODS: Method[] = ['cash', 'card', 'momo', 'vnpay'];
 const STAFF_HEADER = 'X-Staff-Session';
@@ -91,6 +91,9 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
   const [tableId, setTableId] = useState(initialTableId || '');
   const [method, setMethod] = useState<Method>('cash');
   const [open, setOpen] = useState<PosOrder[]>([]);
+  const [paid, setPaid] = useState<PosOrder[]>([]);
+  /** The paid order being refunded, with the reason typed so far. */
+  const [refunding, setRefunding] = useState<{ id: string; reason: string } | null>(null);
   const [receipt, setReceipt] = useState<PosOrder | null>(null);
   /** The open order being split: how many of each line move to the new bill. */
   const [splitting, setSplitting] = useState<{ id: string; take: number[] } | null>(null);
@@ -116,7 +119,11 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
     if (!shopId) return;
     // Booking pre-orders are settled from the booking itself, so they stay out of the till.
     http.get<{ orders: PosOrder[] }>(`/merchant/shops/${shopId}/orders`)
-      .then(r => setOpen(r.orders.filter(o => !o.booking_id && (o.status === 'pending' || o.status === 'preparing' || o.status === 'served'))))
+      .then(r => {
+        setOpen(r.orders.filter(o => !o.booking_id && (o.status === 'pending' || o.status === 'preparing' || o.status === 'served')));
+        const today = new Date().toDateString();
+        setPaid(r.orders.filter(o => o.status === 'paid' && new Date(o.created_at).toDateString() === today).slice(-8).reverse());
+      })
       .catch(fail);
   }, [shopId, fail]);
 
@@ -165,6 +172,18 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
     try {
       const { order } = await http.put<{ order: PosOrder }>(`/merchant/orders/${o.id}/status`, { status: 'paid' });
       setReceipt(order);
+      loadOpen();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  /** Refund a paid order (manager and up, with a reason); the server checks the role. */
+  const refund = async () => {
+    if (!refunding?.reason.trim()) return;
+    try {
+      await http.post(`/merchant/orders/${refunding.id}/refund`, { reason: refunding.reason.trim() });
+      setRefunding(null);
       loadOpen();
     } catch (e) {
       fail(e);
@@ -294,6 +313,34 @@ export default function PosView({ initialTableId }: { initialTableId?: string | 
                   </li>
                 )}
                 </Fragment>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {paid.length > 0 && (
+          <div className="border-t border-gray-100 pt-3">
+            <h3 className="text-xs font-bold text-gray-500 mb-2">{t('shop.pos.paidToday')}</h3>
+            <ul className="flex flex-col gap-2">
+              {paid.map(o => (
+                <li key={o.id} className="text-sm flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1">{o.order_code}</span>
+                    <span className={o.refund ? 'line-through text-gray-400' : ''}>{money(o.total, o.currency_code)}</span>
+                    {o.refund
+                      ? <span className="text-xs font-bold text-gray-500">{t('shop.pos.refunded')}</span>
+                      : <button onClick={() => setRefunding(r => (r?.id === o.id ? null : { id: o.id, reason: '' }))} aria-expanded={refunding?.id === o.id}
+                          className="rounded-lg bg-gray-100 px-2 py-1 text-xs font-bold">{t('shop.pos.refund')}</button>}
+                  </div>
+                  {refunding?.id === o.id && (
+                    <div className="flex gap-2">
+                      <input value={refunding.reason} onChange={e => setRefunding({ id: o.id, reason: e.target.value })} maxLength={300}
+                        placeholder={t('shop.pos.refundReason')} aria-label={t('shop.pos.refundReason')}
+                        className="flex-1 rounded-lg border border-gray-200 px-2 py-1 text-xs" />
+                      <button onClick={refund} disabled={!refunding.reason.trim()} className="rounded-lg bg-red-600 text-white px-2 py-1 text-xs font-bold disabled:opacity-40">{t('shop.pos.refundConfirm')}</button>
+                    </div>
+                  )}
+                </li>
               ))}
             </ul>
           </div>

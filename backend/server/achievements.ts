@@ -35,6 +35,7 @@ export interface PersonalVoucher {
   source: 'achievement';
   achievement_id: string;
   status: 'active' | 'used' | 'expired';
+  used_at?: string;
   created_at: string;
   expires_at: string;
 }
@@ -286,9 +287,11 @@ export function getUserAchievements(userId: string) {
 
 export function expireAndListWalletVouchers(user: UserRecord): PersonalVoucher[] {
   const now = Date.now();
-  const list: PersonalVoucher[] = ((user as any).wallet_vouchers || []).map((v: PersonalVoucher) =>
-    v.status === 'active' && new Date(v.expires_at).getTime() < now ? { ...v, status: 'expired' } : v
-  );
+  const WEEK = 7 * 86_400_000;
+  const list: PersonalVoucher[] = ((user as any).wallet_vouchers || [])
+    .map((v: PersonalVoucher) => (v.status === 'active' && new Date(v.expires_at).getTime() < now ? { ...v, status: 'expired' } : v))
+    // Used or expired codes stay in the wallet, greyed, for one week, then leave it (owner 14/12/2026).
+    .filter((v: PersonalVoucher) => v.status === 'active' || now - new Date(v.status === 'used' ? v.used_at || v.created_at : v.expires_at).getTime() < WEEK);
   (user as any).wallet_vouchers = list;
   return list;
 }

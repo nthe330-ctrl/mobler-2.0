@@ -106,6 +106,8 @@ export function sanitizeVoucher(raw: any) {
     status: VOUCHER_STATUS.includes(raw?.status) ? raw.status : 'active',
     bannerImage: isSafeImage(str(raw?.bannerImage, 2000)) ? str(raw?.bannerImage, 2000) : undefined,
     applicableCategory: str(raw?.applicableCategory, 60) || undefined,
+    /** free_item: the menu item given (its price is the discount). */
+    freeItemId: str(raw?.freeItemId, 60) || undefined,
     tags: strList(raw?.tags, 10, 30)
   };
 }
@@ -134,6 +136,7 @@ export function shopVouchersAsRecords(shopId: string): VoucherRecord[] {
       usage_limit: v.usageLimit,
       used_count: v.usedCount,
       per_customer_limit: v.perCustomerLimit,
+      free_item_id: v.freeItemId,
       // Not the legacy `targetAudience`: sanitizeVoucher defaults it to 'all', which would open every voucher.
       apply_to_all_customers: v.applyToAllCustomers,
       status: 'active' as const

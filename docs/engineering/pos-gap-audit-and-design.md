@@ -265,3 +265,16 @@ Còn chờ: #20 (nhắc khách vãng lai trả bàn), tiếp cận/xe lăn, ghé
 | BKG-45/47 hàng chờ | Không làm tính năng hàng chờ. Quán tự thương lượng; nhóm chia đôi vào trước/sau là hai phiên độc lập hoặc gộp đơn bằng chức năng có sẵn. #47: nhóm vãng lai chờ tới khi có bàn khác. |
 | F06 ghi chú nhanh | Bỏ. |
 | F07 đổi giá/giá mở | Quản lý trở lên, ghi nhật ký. Chưa làm (chờ chốt phạm vi B1.2). |
+
+## Quyết định 14/12/2026 (điểm, voucher, đơn — bộ RWD-01…50)
+
+1. Mua 1 tặng 1: tặng một món cụ thể, món dưới 150 NT$ (tạm lấy Đài tệ làm chuẩn); món từ 150 trở lên thì mã bị từ chối, không trừ lượt.
+2. Tặng món: quán chọn món được tặng; món có trong đơn và còn bán thì giảm đúng giá món, không thì từ chối mã, không trừ lượt.
+3. Ví voucher: hết hạn hiện xám "Hết hạn", đã dùng hiện "Đã dùng"; giữ 1 tuần rồi xoá khỏi ví.
+4. Đơn gọi trước khi đặt bàn: giá lấy từ thực đơn trên máy chủ.
+5. Voucher đi theo đơn, không theo bàn: đơn khách gọi trên app gắn vào lượt khách ở bàn đó, chuyển bàn thì đi theo.
+6. Mã giảm giá chỉ cho khách Mobler trên điện thoại; quầy thu ngân không nhập mã.
+7. Gộp đơn: mỗi phần giữ giảm giá và mã của mình; điểm chỉ tính một lần.
+8. Hoàn tiền: quản lý trở lên, có lý do và nhật ký; điểm hạng như trước giao dịch (mua hàng không sinh điểm), credit không đổi.
+9. Huỷ đặt bàn thì mất luôn mã đã dùng.
+Chưa quyết: mã không còn dùng được lúc đặt (RWD-27/28) hiện vẫn tạo đơn đủ giá mà không báo.

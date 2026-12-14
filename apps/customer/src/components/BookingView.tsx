@@ -257,7 +257,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
   
   // Detailed Cart with Ice & Sugar Customization
   const [cartItems, setCartItems] = useState<CustomCartItem[]>(() => (editBooking?.order?.items || []).map((i: any, n: number) => ({
-    cartId: `edit-${n}`, menuId: '', name: i.name, price: i.price, basePrice: i.price, image: i.image || '', category: '',
+    cartId: `edit-${n}`, menuId: i.id || '', name: i.name, price: i.price, basePrice: i.price, image: i.image || '', category: '',
     quantity: i.quantity, size: i.size, ice: i.ice || '', sugar: i.sugar || '', note: i.note
   })));
   const [menuFilter, setMenuFilter] = useState(ALL_CATEGORIES);
@@ -405,6 +405,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
 
   const orderPayload = () => cartItems.length > 0 ? {
     items: cartItems.map(c => ({
+      id: c.menuId || undefined,
       name: c.name,
       quantity: c.quantity,
       price: c.price,
@@ -724,12 +725,14 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
     };
   }, [shop?.id, isAuthenticated, orderValue]);
 
+  const cartLines = () => cartItems.filter(c => c.menuId).map(c => ({ id: c.menuId, quantity: c.quantity }));
+
   const applySuggestedVoucher = async (v: any) => {
     setVoucherError(null);
     try {
       // Goes through the same server check as a typed code, so the amount shown is the one
       // the server agreed to — never one the app worked out for itself.
-      const res = await api.validateVoucher(v.code, shop?.id, orderValue);
+      const res = await api.validateVoucher(v.code, shop?.id, orderValue, cartLines());
       setAppliedVoucher({
         code: res.voucher.code,
         discount: res.calculatedDiscount,
@@ -748,7 +751,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
     setVoucherError(null);
     try {
       // Checked by the server: shop vouchers, Mobler promos and your own reward vouchers.
-      const res = await api.validateVoucher(code, shop?.id, menuSubtotal + depositFee);
+      const res = await api.validateVoucher(code, shop?.id, menuSubtotal + depositFee, cartLines());
       setAppliedVoucher({ code: res.voucher.code, discount: res.calculatedDiscount, label: `${res.voucher.title} -${formatMoney(res.calculatedDiscount, shop?.currency_code, language)}`, type: 'DISCOUNT' });
       setShowVoucherInput(false);
       setVoucherCodeInput('');
