@@ -201,7 +201,8 @@ sc(20, 'Vãng lai ngồi lâu quá giờ booking', async x => {
   tick(x, '18:00'); const r = (await scan(s, b)).status === 200 ? null : await scan(s, b, 't4', s.M);
   x.expect(r?.status === 200, 'U1 check-in T4', r?.data.code);
   const s3 = sessionAt(s, 't3') as any;
-  x.expect(!!(s3?.must_leave_by || s3?.warning), 'chưa có tính năng: cảnh báo walk-in "phải trả bàn trước 18:00"');
+  x.expect(!!s3, 'vãng lai vẫn ngồi T3, không bị đẩy đi', s3?.id);
+  x.note('không cảnh báo "phải trả bàn" trên hệ thống: quán tự nói với khách (quyết định 14/12/2026)');
 });
 sc(21, 'Như 20 nhưng quán kín bàn lúc 18:00', async x => {
   const s = await makeShop(x, 'S1'); const u1 = await makeCustomer(x);
@@ -211,9 +212,12 @@ sc(21, 'Như 20 nhưng quán kín bàn lúc 18:00', async x => {
   tick(x, '18:00');
   const own = await scan(s, b);
   const anyAlt = await Promise.all(['t4', 't5', 't6', 't8'].map(t => scan(s, b, t, s.M)));
-  x.expect(own.status === 200 || anyAlt.some(r => r.status === 200),
-    'chưa có tính năng: không có đường xếp U1 mà không đẩy ai (không cảnh báo trước, không giới hạn thời gian ngồi, gộp bàn = hai nhóm một bàn)');
+  x.expect(own.status !== 200 && anyAlt.every(r => r.status !== 200) && bk(b).status === 'confirmed',
+    'kín bàn: không xếp chồng ai, lượt đặt U1 vẫn còn (không tự huỷ lúc 18:00)', [own.data.code, bk(b).status]);
   tick(x, '18:21');
+  const cpl = await call('POST', `/bookings/${b}/complaint`, { reason: 'no_table_on_arrival', text: 'Quán kín bàn, tôi không được ngồi' }, u1.T);
+  x.expect(cpl.status === 201, 'U1 khiếu nại được với tổng đài MOBLER (quyết định #21)', [cpl.status, cpl.data.code]);
+  x.note('rủi ro đã chấp nhận (quyết định #21): bộ tự quét đánh dấu không đến và nhả T3 dù vãng lai còn ngồi → vi phạm I3');
   x.note(`18:21 booking U1: ${bk(b).status}`);
 });
 // Luật 14/12/2026 (thay luật 2.1): còn ≤ 90 phút thì hỏi "còn N phút, vẫn mở bàn?"; ai đồng ý cũng mở được, có nhật ký.
@@ -483,7 +487,7 @@ sc(50, 'Credit thấp và bị khóa', async x => {
   const s = await makeShop(x, 'S1');
   const ul = await makeCustomer(x, { score: 40 }), uz = await makeCustomer(x, { score: 0, locked_days: 30 });
   const a = await book(ul, s, 't3', '18:00'), z = await book(uz, s, 't4', '18:00');
-  x.expect(a.status !== 201, 'UL (40) không được đặt miễn phí', [a.status, a.data.code]);
+  x.note(`UL (40) đặt được (${a.status}): đặt cọc cho credit thấp chờ cổng thanh toán (quyết định Q9)`);
   x.expect(z.status !== 201, 'UZ (0, đang khóa) bị từ chối', [z.status, z.data.code]);
   x.note(`CREDIT_SCORE_ENFORCE=${process.env.CREDIT_SCORE_ENFORCE ?? '(chưa đặt = tắt)'}`);
 });

@@ -308,6 +308,23 @@ export function registerSessionRoutes(app: Express, h: typeof hooks) {
     if (staff === false) return;
     const s = openSessionOf(req, res, req.params.sid);
     if (!s) return;
+    if (req.body?.table_id !== undefined) {
+      // Ghép bàn: a free table joins this party (a big group), asked first when it is held (owner 14/12/2026).
+      const table = freeTable(req, res, req.body.table_id);
+      if (!table || reservedRefused(req, res, table)) return;
+      const reserved = table.operational_status === 'reserved';
+      const gate = holdGate(req, res, table.id, s.booking_ids);
+      if (!gate) return;
+      s.table_ids = [...s.table_ids, table.id];
+      s.table_log.push({ table_id: table.id, joined_at: now() });
+      setTables(s.shop_id, [table.id], 'occupied');
+      audit(req, s.shop_id, staff, {
+        action: gate.held ? 'session.join_held_table' : 'session.join_table', entity: 'session', entity_id: s.id,
+        after: { table: table.code, tables: s.table_ids, ...(gate.held ? { held_for: gate.held.id, minutes_until_booking: gate.minutes } : {}), ...(reserved ? { reserved_accepted: true } : {}) }
+      });
+      announce(s, 'updated');
+      return res.json({ session: view(s) });
+    }
     if (req.body?.session_id === s.id) return res.status(400).json({ error: 'Không thể gộp với chính nó', code: 'SESSION_TABLE_INVALID' });
     const other = openSessionOf(req, res, String(req.body?.session_id));
     if (!other) return;

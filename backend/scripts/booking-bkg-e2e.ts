@@ -80,17 +80,39 @@ sc(6, 'Nhóm không cần tiếp cận không chiếm TA', async x => {
   x.expect(second.data.booking?.table_id === 'ta', 'nhóm xe lăn chọn được TA', [second.status, second.data.code, second.data.booking?.table_id]);
   x.note('không có luật tự giữ TA cho xe lăn (quyết định 14/12/2026): quán xếp theo ghi chú');
 });
+// Owner's decision 14/12/2026: a big party is seated by joining tables (ghép bàn) on the board;
+// a joined table held for a booking within 90 minutes asks the shop first.
+const join = (s: Shop, sid: string, table_id: string, extra: Record<string, unknown> = {}) =>
+  call('POST', `/merchant/shops/${s.id}/sessions/${sid}/merge`, { table_id, ...extra }, s.T);
 sc(7, 'Nhóm 7, ghép T4A+T4B', async x => {
-  const s = await shop(x); const u = await makeCustomer(x);
-  const r = await book(u, s, null, '18:00', { guests: 7 });
-  x.expect(r.status === 201 && (r.data.booking?.table_ids || []).sort().join() === 't4a,t4b', 'xếp T4A+T4B trong một session', [r.status, r.data.code]);
-  if (r.status !== 201) missing(x, 'đặt bàn ghép (một booking nhiều bàn)');
+  const s = await shop(x);
+  const p = (await seat(s, 't4a', { guests: 7 })).data.session;
+  const r = await join(s, p.id, 't4b');
+  const ses = sessions().find(z => z.id === p.id);
+  x.expect(r.status === 200 && [...ses.table_ids].sort().join() === 't4a,t4b' && sessions().filter(z => z.status === 'open' && z.shop_id === s.id).length === 1,
+    'một phiên sở hữu T4A+T4B', [r.status, r.data.code]);
+  x.expect(tableState(s, 't4a') === 'occupied' && tableState(s, 't4b') === 'occupied', 'cả hai bàn có khách');
+  x.expect(audits(s).filter((e: any) => e.action === 'session.join_table').length === 1, 'nhật ký ghép bàn');
+  x.expect((await seat(s, 't4b')).data.code === 'TABLE_IN_SESSION', 'không xếp nhóm khác vào T4B');
+  await endVisit(s, p.id);
+  x.expect(tableState(s, 't4a') === 'available' && tableState(s, 't4b') === 'available', 'rời đi: nhả cả hai bàn');
 });
-sc(8, 'Nhóm 7, T6 không đủ, chọn cặp ghép', async x => {
+sc(8, 'Nhóm 7, ghép bàn đang giữ cho booking trong 90′', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
-  const r = await book(u, s, null, '18:00', { guests: 7 });
-  x.expect(r.status === 201, 'không từ chối chỉ vì không có bàn đơn đủ 7', [r.status, r.data.code]);
-  if (r.status !== 201) missing(x, 'đặt bàn ghép');
+  const id = await booked(x, u, s, 't4b', '18:00'); if (!id) return;
+  tick(x, '17:00');
+  const p = (await seat(s, 't4a', { guests: 7 })).data.session;
+  const ask = await join(s, p.id, 't4b');
+  x.expect(ask.data.code === 'TABLE_HELD' && ask.data.detail?.minutes === 60, 'hỏi quán: còn 60 phút khách đặt đến', ask.data);
+  x.expect(tableState(s, 't4b') === 'available' && sessions().find(z => z.id === p.id).table_ids.length === 1, 'chưa đồng ý: T4B để nguyên');
+  const ok = await join(s, p.id, 't4b', { accept_held: true });
+  x.expect(ok.status === 200 && audits(s).some((e: any) => e.action === 'session.join_held_table' && e.after?.held_for === id && e.after?.minutes_until_booking === 60), 'đồng ý: ghép, nhật ký ghi lượt đặt bị ảnh hưởng', ok.data.code);
+  x.expect(bk(id).status === 'confirmed' && bk(id).table_id === 't4b', 'booking không bị huỷ, chờ quán xếp khi khách đến');
+  tick(x, '15:00');
+  const s2 = await shop(x); const u2 = await makeCustomer(x);
+  const id2 = await booked(x, u2, s2, 't4b', '18:00'); if (!id2) return;
+  const p2 = (await seat(s2, 't4a', { guests: 7 })).data.session;
+  x.expect((await join(s2, p2.id, 't4b')).status === 200, 'còn hơn 90 phút: ghép luôn, không hỏi');
 });
 sc(9, 'T4A có 18:00, booking mới 18:30 chồng → T4B', async x => {
   const s = await shop(x); const u1 = await makeCustomer(x), u2 = await makeCustomer(x);
@@ -399,7 +421,6 @@ sc(42, 'Đóng lượt khi còn đơn chưa trả', async x => {
 });
 
 // ---------- D. Walk-ins, waitlist and fairness ----------
-const WAITLIST = (s: Shop) => `/merchant/shops/${s.id}/waitlist`;
 sc(43, 'T4A giữ cho booking 30′ nữa, walk-in vào T2', async x => {
   const s = await shop(x); const u = await makeCustomer(x);
   await booked(x, u, s, 't4a', '18:00');
@@ -426,9 +447,14 @@ sc(45, 'Hàng chờ: bàn trống không vừa nhóm đầu', async x => {
   x.note('nhóm chia đôi vào trước/sau: hai phiên độc lập, hoặc gộp phiên/gộp đơn bằng chức năng có sẵn');
 });
 sc(46, 'Hàng chờ: gọi không phản hồi', async x => {
-  const s = await shop(x);
-  const r = await call('POST', WAITLIST(s), { guests: 2 }, s.T);
-  missing(x, `hàng chờ: số lần gọi, hạn phản hồi, skipped (→ ${r.status})`);
+  // Owner's decision 14/12/2026 (as 45/47): no waitlist; staff call out and seat whoever answers.
+  const s = await shop(x); const u = await makeCustomer(x);
+  const id = await booked(x, u, s, 't4a', '18:00'); if (!id) return;
+  tick(x, '15:00');
+  const next = await seat(s, 't2', { guests: 2, as: s.W });
+  x.expect(next.status === 201, 'nhóm kế tiếp nhận bàn khi nhóm đầu không ra', next.data.code);
+  x.expect(bk(id).status === 'confirmed' && creditEvents(u, id).length === 0, 'không biến thành no-show, không trừ credit của ai');
+  x.note('không có hàng chờ trên hệ thống (quyết định 14/12/2026): quán tự gọi, không đếm lần gọi');
 });
 sc(47, 'Booking đến cùng lúc hàng chờ', async x => {
   // Owner's decision 14/12/2026: the walk-ins wait until another table frees up.

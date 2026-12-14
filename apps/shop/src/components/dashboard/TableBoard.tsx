@@ -54,7 +54,7 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
    * The server asked first: the table is held for a booked guest (with the minutes until they
    * are due) or marked "reserved" by hand. Agree resends with the answers given so far.
    */
-  const [ask, setAsk] = useState<{ kind: 'seat' | 'move'; code: 'TABLE_HELD' | 'TABLE_RESERVED'; time: string; minutes: number; accepted: Accepts } | null>(null);
+  const [ask, setAsk] = useState<{ kind: 'seat' | 'move' | 'merge'; code: 'TABLE_HELD' | 'TABLE_RESERVED'; time: string; minutes: number; accepted: Accepts } | null>(null);
 
   // `tables` is reloaded on every live table event; the parties change exactly then.
   useEffect(() => {
@@ -88,7 +88,7 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
     }
   };
   const base = `/merchant/shops/${shopId}/sessions`;
-  const asked = (kind: 'seat' | 'move', accepted: Accepts) => (e: any) => {
+  const asked = (kind: 'seat' | 'move' | 'merge', accepted: Accepts) => (e: any) => {
     if (e?.code !== 'TABLE_HELD' && e?.code !== 'TABLE_RESERVED') return false;
     setAsk({ kind, code: e.code, time: e?.data?.detail?.time || '', minutes: Number(e?.data?.detail?.minutes) || 0, accepted });
     return true;
@@ -107,9 +107,14 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
   const agree = () => {
     if (!ask) return;
     const a = { ...ask.accepted, [ask.code === 'TABLE_RESERVED' ? 'reserved' : 'held']: true };
-    if (ask.kind === 'seat') seat(a); else move(a);
+    if (ask.kind === 'seat') seat(a); else if (ask.kind === 'move') move(a); else merge(a);
   };
-  const merge = () => party && act(() => http.post(`${base}/${party.id}/merge`, { session_id: partyAt(target)?.id }));
+  // A free table joins the party (ghép bàn); another party's table merges both parties.
+  const merge = (a: Accepts = {}) => party && act(
+    () => http.post(`${base}/${party.id}/merge`, partyAt(target) ? { session_id: partyAt(target)!.id } : { table_id: target, ...flags(a) }),
+    () => setAsk(null),
+    asked('merge', a)
+  );
   const leave = () => party && act(() => http.post(`${base}/${party.id}/close`, {}));
   const free = () => sel && act(() => shopApi.setTableStatus(shopId, sel.id, 'available'));
   const lock = () => sel && act(() => shopApi.setTableStatus(shopId, sel.id, sel.operational_status === 'locked' ? 'available' : 'locked'));
@@ -196,7 +201,7 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
                   {otherParties.length > 0 && <optgroup label={t('shop.board.mergeWith')}>{otherParties.map(b => <option key={b.id} value={b.id}>{b.code}</option>)}</optgroup>}
                 </select>
                 <button onClick={() => move()} disabled={busy || !freeTables.some(b => b.id === target)} className={`${btn} px-3 bg-gray-100`}>{t('shop.board.move')}</button>
-                <button onClick={merge} disabled={busy || !otherParties.some(b => b.id === target)} className={`${btn} px-3 bg-gray-100`}>{t('shop.board.merge')}</button>
+                <button onClick={() => merge()} disabled={busy || !target} className={`${btn} px-3 bg-gray-100`}>{t('shop.board.merge')}</button>
               </div>
               <button onClick={leave} disabled={busy} className={`${btn} border border-gray-200`}>{t('shop.board.leave')}</button>
             </>

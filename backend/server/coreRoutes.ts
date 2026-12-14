@@ -1780,15 +1780,23 @@ export function registerCoreRoutes(app: Express) {
     const refusal = checkInRefusal(booking, alt);
     if (refusal) return res.status(refusal.status).json({ ...refusal, booking });
 
+    // shortcut: undo by hand when a write fails half-way (BKG-50); a DB transaction replaces this with Postgres.
+    const was = { table_id: booking.table_id, table_name: booking.table_name, status: booking.status };
+    let updated;
+    try {
+      if (alt !== undefined) db.updateBooking(booking.id, { table_id: alt, table_name: db.getTable(booking.shop_id, alt)?.code || alt });
+      updated = db.setBookingStatus(booking.id, 'arrived', 'shop', 'Nhận bàn bằng mã QR')!;
+      openSession(updated.shop_id, updated.table_id, { by: 'check-in', booking: updated });
+    } catch (e) {
+      db.updateBooking(booking.id, was);
+      throw e;
+    }
     if (alt !== undefined) {
-      db.updateBooking(booking.id, { table_id: alt, table_name: db.getTable(booking.shop_id, alt)?.code || alt });
       audit(req, booking.shop_id, staff, {
         action: 'booking.check_in_other_table', entity: 'booking', entity_id: booking.id,
         before: { table_id: booking.table_id }, after: { table_id: alt }
       });
     }
-    const updated = db.setBookingStatus(booking.id, 'arrived', 'shop', 'Nhận bàn bằng mã QR')!;
-    openSession(updated.shop_id, updated.table_id, { by: 'check-in', booking: updated });
     creditOnArrival(updated);
     broadcastBooking('updated', updated);
     publish([topics.availability(updated.shop_id)], 'availability', { shop_id: updated.shop_id, date: updated.date });
