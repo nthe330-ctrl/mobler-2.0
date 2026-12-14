@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, Plus, Redo2, RotateCw, Trash2, Undo2 } from 'lucide-react';
+import { Camera, Copy, Plus, Redo2, RotateCw, Trash2, Undo2 } from 'lucide-react';
+import { uploadShopImage } from '../../hooks/useShopCollection';
 import FloorPlanView, { PlanItemRef } from '@shared/components/FloorPlanView';
 import {
   checkFloorPlan, DiningTable, emptyFloorPlan, Fixture, FIXTURE_KINDS, FixtureKind, Floor, FloorPlan,
-  Rotation, TABLE_SHAPES, TableShape, ZONE_TAGS
+  POWER_OUTLETS, Rotation, TABLE_SHAPES, TableShape, ZONE_TAGS
 } from '@shared/floorPlan';
 import { ApiError } from '@shared/api/http';
 import { http } from '../../services/shopApi';
@@ -47,6 +48,7 @@ export default function FloorPlanEditor() {
   const [floorId, setFloorId] = useState<string>('');
   const [selected, setSelected] = useState<PlanItemRef | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string; lines?: string[] } | null>(null);
 
   const load = useCallback(async () => {
@@ -140,6 +142,23 @@ export default function FloorPlanEditor() {
     const room = side === 'w' ? floor.grid_cols - selBox.x : floor.grid_rows - selBox.y;
     const patch = { [key]: Math.min(Math.max(1, Math.trunc(value) || 1), Math.max(1, room)) };
     if (selLayout) patchLayout(patch); else patchFixture(patch);
+  };
+
+  /** Same limit and upload as menu photos; the URL goes into the draft like any other edit. */
+  const uploadTablePhoto = async (file: File | undefined) => {
+    if (!file || !shopId || !selTable) return;
+    const tableId = selTable.id;
+    if (file.size > 3 * 1024 * 1024) { setMessage({ kind: 'error', text: t('shop.menu.imgTooBig') }); return; }
+    setUploading(true);
+    try {
+      const url = await uploadShopImage(shopId, file);
+      setPlan(p => ({ ...p, tables: p.tables.map(x => (x.id === tableId ? { ...x, photo_url: url } : x)) }));
+      setUndo(u => [...u.slice(-MAX_UNDO + 1), plan]); setRedo([]);
+    } catch (err) {
+      setMessage({ kind: 'error', text: apiError(err) || t('shop.menu.uploadFailed') });
+    } finally {
+      setUploading(false);
+    }
   };
 
   const rotate = () => {
@@ -350,10 +369,42 @@ export default function FloorPlanEditor() {
                       );
                     })}
                   </fieldset>
+                  <fieldset className="flex flex-wrap gap-1.5">
+                    <legend className="text-xs font-bold text-gray-600 mb-1">{t('shop.fp.power')}</legend>
+                    {POWER_OUTLETS.map(p => {
+                      const have = selTable.power || [];
+                      const on = have.includes(p);
+                      return (
+                        <button key={p} type="button" aria-pressed={on}
+                          onClick={() => patchTable({ power: on ? have.filter(x => x !== p) : [...have, p] })}
+                          className={`rounded-full px-3 min-h-[36px] text-xs font-bold border ${on ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-gray-200 text-gray-700'}`}>
+                          ⚡ {t(`shop.fp.power.${p}`)}
+                        </button>
+                      );
+                    })}
+                  </fieldset>
                   <label className="flex items-center gap-2 text-sm min-h-[44px]">
                     <input type="checkbox" className="w-5 h-5" checked={selTable.bookable_online} onChange={e => patchTable({ bookable_online: e.target.checked })} />
                     {t('shop.fp.bookableOnline')}
                   </label>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-bold text-gray-600">{t('shop.fp.photo')}</span>
+                    {selTable.photo_url && (
+                      <img src={selTable.photo_url} alt={t('shop.fp.photo')} className="w-full max-h-40 object-cover rounded-xl border border-gray-200" />
+                    )}
+                    <div className="flex gap-2">
+                      <label className={`${btn} flex-1 bg-gray-100 cursor-pointer ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+                        <Camera size={16} /> {uploading ? t('shop.fp.photoUploading') : t(selTable.photo_url ? 'shop.fp.photoChange' : 'shop.fp.photoUpload')}
+                        <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading}
+                          onChange={e => { uploadTablePhoto(e.target.files?.[0]); e.target.value = ''; }} />
+                      </label>
+                      {selTable.photo_url && (
+                        <button type="button" onClick={() => patchTable({ photo_url: undefined })} className={`${btn} bg-rose-50 text-rose-700`}
+                          title={t('shop.fp.photoRemove')} aria-label={t('shop.fp.photoRemove')}><Trash2 size={16} /></button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-gray-500">{t('shop.fp.photoHint')}</p>
+                  </div>
                   {selTable.status === 'archived' && <p className="text-xs text-amber-700">{t('shop.fp.archivedHint')}</p>}
                 </section>
               ) : selFixture ? (

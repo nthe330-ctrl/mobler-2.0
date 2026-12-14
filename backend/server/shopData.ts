@@ -1,3 +1,4 @@
+import { isSafeImageUrl } from '../../shared/floorPlan';
 import crypto from 'crypto';
 import express, { Express, Request, Response } from 'express';
 import fs from 'fs';
@@ -37,7 +38,7 @@ const strList = (v: unknown, maxItems: number, maxLen: number) =>
  * Exported so the shop-profile route applies the same rule to the cover and gallery that
  * the menu already applies to dish photos.
  */
-export const isSafeImage = (u: string) => /^https:\/\//.test(u) || /^\/api\/media\/uploads\/[a-z0-9_.-]+$/i.test(u);
+export const isSafeImage = isSafeImageUrl;
 
 export function sanitizeMenuItem(raw: any) {
   const name = str(raw?.name, 120);

@@ -249,7 +249,7 @@ export default function FloorPlanView({
               {t.code}
             </text>
             <text x={cx} y={cy + fs * 0.6} fontSize={fs * 0.62} fontWeight={600} textAnchor="middle" dominantBaseline="central" fill={tone.text} opacity={0.8}>
-              {note ?? `👤 ${seatsText}`}
+              {note ?? `👤 ${seatsText}${t.power?.length ? ' ⚡' : ''}`}
             </text>
             {sel && guestMode && (
               <g>

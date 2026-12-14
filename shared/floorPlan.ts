@@ -11,6 +11,9 @@
 export type Rotation = 0 | 90 | 180 | 270;
 export const ZONE_TAGS = ['indoor', 'outdoor', 'window', 'quiet', 'smoking', 'private_room'] as const;
 export type ZoneTag = (typeof ZONE_TAGS)[number];
+/** Sockets and chargers within reach of the table. */
+export const POWER_OUTLETS = ['usb_c', 'usb_a', 'plug_2pin', 'plug_3pin'] as const;
+export type PowerOutlet = (typeof POWER_OUTLETS)[number];
 export const TABLE_SHAPES = ['round', 'square', 'rect', 'sofa', 'bar_seat'] as const;
 export type TableShape = (typeof TABLE_SHAPES)[number];
 export const FIXTURE_KINDS = ['wall', 'door', 'window', 'toilet', 'stairs', 'bar_counter'] as const;
@@ -33,6 +36,8 @@ export interface DiningTable {
   seats_min: number;
   seats_max: number;
   zone_tags: ZoneTag[];
+  /** Optional: plans saved before outlets existed have none. */
+  power?: PowerOutlet[];
   bookable_online: boolean;
   status: 'active' | 'archived';
   /** Only a photo the shop uploaded itself. */
@@ -79,6 +84,9 @@ export type PlanProblemCode =
   | 'DUPLICATE_CODE' | 'SEATS_MIN' | 'SEATS_RANGE' | 'OUT_OF_BOUNDS' | 'TABLE_OVERLAP' | 'FIXTURE_OVERLAP';
 export interface PlanProblem { code: PlanProblemCode; id?: string; other?: string }
 
+/** Shown in <img src> to every guest: an outside https:// address, or a path from this server's upload. */
+export const isSafeImageUrl = (u: string) => /^https:\/\//.test(u) || /^\/api\/media\/uploads\/[a-z0-9_.-]+$/i.test(u);
+
 export const PLAN_LIMITS = { floors: 20, tables: 500, fixtures: 1000, grid: 200, text: 40 };
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const ROTATIONS = [0, 90, 180, 270];
@@ -115,8 +123,9 @@ export function checkFloorPlan(plan: any): { errors: PlanProblem[]; warnings: Pl
   for (const t of plan.tables) {
     if (!t || !ID.test(t.id) || !isText(t.code) || !Number.isInteger(t.seats_min) || !Number.isInteger(t.seats_max) ||
       t.seats_max > 999 || !Array.isArray(t.zone_tags) || !t.zone_tags.every((z: any) => (ZONE_TAGS as readonly string[]).includes(z)) ||
+      (t.power !== undefined && (!Array.isArray(t.power) || !t.power.every((x: any) => (POWER_OUTLETS as readonly string[]).includes(x)))) ||
       typeof t.bookable_online !== 'boolean' || !['active', 'archived'].includes(t.status) ||
-      (t.photo_url !== undefined && typeof t.photo_url !== 'string')) return bad(t?.id);
+      (t.photo_url !== undefined && (typeof t.photo_url !== 'string' || t.photo_url.length > 500 || !isSafeImageUrl(t.photo_url)))) return bad(t?.id);
   }
   for (const l of plan.layouts) {
     if (!boxOk(l) || typeof l.table_id !== 'string' || !(TABLE_SHAPES as readonly string[]).includes(l.shape)) return bad(l?.table_id);

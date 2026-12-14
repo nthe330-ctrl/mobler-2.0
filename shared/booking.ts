@@ -305,6 +305,7 @@ export interface AvailabilityTable {
   seats_min: number;
   seats_max: number;
   zone_tags: string[];
+  power?: string[];
   bookable_online: boolean;
   photo_url?: string;
   operational_status: TableOperationalStatus;

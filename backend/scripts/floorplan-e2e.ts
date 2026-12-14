@@ -55,6 +55,12 @@ await run(3985, async call => {
   check('outside the grid refused', (await problem(p => { p.layouts[0].x = 38; })).includes('OUT_OF_BOUNDS'));
   check('a quarter turn counts for bounds', (await problem(p => { p.layouts[0].w = 10; p.layouts[0].h = 2; p.layouts[0].y = 25; p.layouts[0].rotation = 90; })).includes('OUT_OF_BOUNDS'));
   check('table on table refused', (await problem(p => { p.layouts[1].x = 2; })).includes('TABLE_OVERLAP'));
+  check('an unknown power outlet refused', (await problem(p => { p.tables[0].power = ['usb_c', 'nuclear']; })).includes('MALFORMED'));
+  check('a javascript: table photo refused', (await problem(p => { p.tables[0].photo_url = 'javascript:alert(1)'; })).includes('MALFORMED'));
+  check('a data: table photo refused', (await problem(p => { p.tables[0].photo_url = 'data:image/png;base64,AAAA'; })).includes('MALFORMED'));
+  const powered = plan(); powered.tables[0].power = ['usb_c', 'plug_3pin']; powered.tables[0].photo_url = '/api/media/uploads/t1-seat.jpg';
+  check('power outlets and an uploaded photo publish and reach the guest', (await publishPlan(powered)).status === 200 &&
+    JSON.stringify((await call('GET', `/shops/${a.shopId}/availability?date=${day}`)).data.tables.find((t: any) => t.id === 't1')) === JSON.stringify({ id: 't1', code: 'T1', floor_id: 'floor-1', seats_min: 1, seats_max: 2, zone_tags: [], power: ['usb_c', 'plug_3pin'], bookable_online: true, photo_url: '/api/media/uploads/t1-seat.jpg', operational_status: 'available' }));
   check('table without a layout refused', (await problem(p => { p.layouts.shift(); })).includes('MISSING_LAYOUT'));
   check('malformed draft refused on save', (await saveDraft({ floors: 'x' })).data.code === 'FLOORPLAN_INVALID');
   const withFixture = plan();

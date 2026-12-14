@@ -101,6 +101,7 @@ function buildAvailability(shop: CoffeeShop, date: string): AvailabilityResponse
       seats_min: t.seats_min,
       seats_max: t.seats_max,
       zone_tags: t.zone_tags,
+      ...(t.power?.length ? { power: t.power } : {}),
       bookable_online: t.bookable_online,
       ...(t.photo_url ? { photo_url: t.photo_url } : {}),
       operational_status: t.operational_status

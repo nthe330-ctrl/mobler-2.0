@@ -1090,7 +1090,11 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                     </span>
                   </div>
                   <div className="flex gap-3">
-                    {selectedTable.photo_url && <img src={selectedTable.photo_url} alt="" className="w-20 h-20 rounded-xl object-cover border border-red-200" />}
+                    {selectedTable.photo_url && (
+                      <a href={selectedTable.photo_url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                        <img src={selectedTable.photo_url} alt={selectedTable.code} className="w-24 h-24 rounded-xl object-cover border border-red-200" />
+                      </a>
+                    )}
                     <div className="flex-1">
                       <p className={`font-bold text-xs mb-1.5 ${isLight ? 'text-[#1E1B18]' : 'text-[#EBE3DB]'}`}>
                         {selectedTable.seats_min === selectedTable.seats_max ? selectedTable.seats_max : `${selectedTable.seats_min}–${selectedTable.seats_max}`} {t('booking.seats', 'Chỗ ngồi')}
@@ -1099,6 +1103,11 @@ export default function BookingView({ id, shops, initialVoucher, onNavigate }: P
                         {selectedTable.zone_tags.map(z => (
                           <span key={z} className="text-[9px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-900 border border-red-200">
                             {t(`booking.zone.${z}`, z)}
+                          </span>
+                        ))}
+                        {(selectedTable.power || []).map(p => (
+                          <span key={p} className="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-300">
+                            ⚡ {t(`booking.power.${p}`, p)}
                           </span>
                         ))}
                       </div>
