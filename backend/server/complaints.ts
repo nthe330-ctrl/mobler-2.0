@@ -7,7 +7,7 @@
 import crypto from 'crypto';
 import { Express, Response } from 'express';
 import { BookingRecord, db } from './db';
-import { AuthRequest, authenticateToken, requireAccount, requireAdmin } from './auth';
+import { AuthRequest, authenticateToken, canManageShop, requireAccount, requireAdmin } from './auth';
 import { creditOf } from './credit';
 import { notify } from './notifications';
 import { publish, topics } from './realtime';
@@ -45,14 +45,15 @@ function adminView(c: ComplaintRecord, withContact: boolean) {
 export function registerComplaintRoutes(app: Express) {
   const customer = [authenticateToken, requireAccount('customer')] as const;
   const admin = [authenticateToken, requireAdmin] as const;
-  const mine = (req: AuthRequest) => complaints().filter(c => c.user_id === req.user!.userId);
+  // A shop's report about a guest is MOBLER's business, not the guest's: never listed to them.
+  const mine = (req: AuthRequest) => complaints().filter(c => c.user_id === req.user!.userId && c.opened_by !== 'shop');
 
   /** Open the conversation for one booking (or add to it when it is already open). */
   app.post('/api/bookings/:id/complaint', ...customer, (req: AuthRequest, res: Response) => {
     const b = db.getBookingById(req.params.id);
     if (!b || b.user_id !== req.user!.userId) return res.status(404).json({ error: 'Không tìm thấy thông tin đặt bàn', code: 'BOOKING_NOT_FOUND' });
     if (!COMPLAINABLE.includes(b.status)) return res.status(409).json({ error: 'Lượt đặt này không thể khiếu nại', code: 'COMPLAINT_NOT_ALLOWED' });
-    if (complaints().some(c => c.booking_id === b.id)) return res.status(409).json({ error: 'Lượt đặt này đã có khiếu nại', code: 'COMPLAINT_EXISTS' });
+    if (complaints().some(c => c.booking_id === b.id && c.opened_by !== 'shop')) return res.status(409).json({ error: 'Lượt đặt này đã có khiếu nại', code: 'COMPLAINT_EXISTS' });
     const reason = req.body?.reason as ComplaintReason;
     if (!COMPLAINT_REASONS.includes(reason)) return res.status(400).json({ error: 'Chọn lý do khiếu nại', code: 'COMPLAINT_REASON_REQUIRED' });
     const at = now();
@@ -81,6 +82,27 @@ export function registerComplaintRoutes(app: Express) {
     c.updated_at = now();
     db.saveDatabase();
     res.json({ complaint: c });
+  });
+
+  /**
+   * The shop reports a booking it thinks is sabotage (many fresh accounts booking then cancelling,
+   * owner 15/12/2026, red-team D3). MOBLER support looks and acts; the guest is not told.
+   */
+  app.post('/api/merchant/bookings/:id/report', authenticateToken, requireAccount('shop'), (req: AuthRequest, res: Response) => {
+    const b = db.getBookingById(req.params.id);
+    if (!b || !canManageShop(req.user, b.shop_id)) return res.status(404).json({ error: 'Không tìm thấy thông tin đặt bàn', code: 'BOOKING_NOT_FOUND' });
+    if (complaints().some(c => c.booking_id === b.id && c.opened_by === 'shop')) return res.status(409).json({ error: 'Đã báo cáo lượt đặt này', code: 'REPORT_EXISTS' });
+    const note = text(req.body?.note);
+    if (!note) return res.status(400).json({ error: 'Vui lòng ghi lý do báo cáo', code: 'REPORT_NOTE_REQUIRED' });
+    const at = now();
+    const c: ComplaintRecord = {
+      id: `cmp-${crypto.randomUUID()}`, booking_id: b.id, user_id: b.user_id, shop_id: b.shop_id, opened_by: 'shop',
+      reason: 'shop_report', booking_status_at_open: b.status, status: 'open', created_at: at, updated_at: at,
+      messages: [{ from: 'shop', author_name: req.user!.name, text: note, at }]
+    };
+    complaints().push(c);
+    db.saveDatabase();
+    res.status(201).json({ report: { id: c.id, created_at: at } });
   });
 
   // ---------- MOBLER support ----------
@@ -132,6 +154,7 @@ export function registerComplaintRoutes(app: Express) {
 }
 
 function tellCustomer(c: ComplaintRecord, event: 'complaint_reply' | 'complaint_resolved' | 'complaint_rejected') {
+  if (c.opened_by === 'shop') return; // the guest never learns they were reported
   const b = db.getBookingById(c.booking_id);
   notify({ user_id: c.user_id, type: 'booking', event, booking_id: c.booking_id, params: { shop: b?.shop_name || '', time: b?.time || '', date: b?.date || '' } });
   publish([topics.user(c.user_id)], 'complaint', { complaint: c });

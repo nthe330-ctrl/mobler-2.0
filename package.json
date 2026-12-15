@@ -71,7 +71,8 @@
     "test:e2e": "npm run test:booking && npm run test:checkin && npm run test:pos && npm run test:credit && npm run test:admin && npm run test:robustness && npm run test:locality && npm run test:achievements && npm run test:freeplaces && npm run test:ranks && npm run test:points && npm run test:hours && npm run test:storage && npm run test:social && npm run test:sweeper && npm run test:photos && npm run test:currency && npm run test:api-errors && npm run test:nudge && npm run test:menu && npm run test:voucher && npm run test:profile && npm run test:staff && npm run test:floorplan && npm run test:session && npm run test:invoice-fake && npm run test:table-change && npm run test:menu-options && npm run test:complaint",
     "test:notif-i18n": "cd backend && tsx scripts/notification-i18n-test.ts",
     "test:i18n-leak": "cd backend && tsx scripts/i18n-leak-e2e.ts",
-    "test:concurrency": "cd backend && tsx scripts/concurrency-e2e.ts"
+    "test:concurrency": "cd backend && tsx scripts/concurrency-e2e.ts",
+    "test:abuse": "cd backend && tsx scripts/abuse-e2e.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -196,7 +196,8 @@ function holdGate(req: AuthRequest, res: Response, tableId: string, except: stri
   if (!held) return { held: null, minutes: 0 };
   const minutes = minutesUntil(held);
   if (req.body?.accept_held !== true) {
-    res.status(409).json({ error: 'Bàn đang giữ cho khách đặt', code: 'TABLE_HELD', detail: { time: held.time, minutes } });
+    // `pending`: the hold is a request the shop never accepted, so staff can weigh it (red-team E3).
+    res.status(409).json({ error: 'Bàn đang giữ cho khách đặt', code: 'TABLE_HELD', detail: { time: held.time, minutes, pending: held.status === 'pending' } });
     return false;
   }
   return { held, minutes };

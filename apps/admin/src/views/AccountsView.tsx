@@ -101,7 +101,7 @@ function UserList({ onOpen }: { onOpen: (id: string) => void }) {
               {data.items.map((u: any) => (
                 <tr key={u.id} className="border-t border-gray-100 hover:bg-gray-50 cursor-pointer" onClick={() => onOpen(u.id)}>
                   <td className="px-4 py-2"><button className="font-semibold text-left hover:underline" onClick={() => onOpen(u.id)}>{u.name}</button></td>
-                  <td>{u.disabled ? <span className="text-rose-700 font-bold text-xs">Bị khóa</span> : <span className="text-emerald-700 text-xs">Hoạt động</span>}</td>
+                  <td>{u.disabled ? <span className="text-rose-700 font-bold text-xs">Bị khóa</span> : <span className="text-emerald-700 text-xs">Hoạt động</span>}{u.suspected && <span className="ml-1 text-rose-700 font-bold text-xs">· Nghi ngờ phá hoại</span>}</td>
                   <td className="text-xs">{fmtTime(u.created_at)}</td>
                 </tr>
               ))}
@@ -149,6 +149,9 @@ function UserDetail({ id, onBack }: { id: string; onBack: () => void }) {
       <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-2">
         <h1 className="text-xl font-black">{u.name} <span className="text-xs font-normal text-gray-500">({u.account_type === 'shop' ? 'tài khoản quán' : 'khách hàng'})</span></h1>
         <p className="text-sm">SĐT: {u.phone} · Email: {u.email || '—'}</p>
+        {/* i18n-exempt-start: the admin tool is Vietnamese-only (MOBLER support staff) */}
+        {u.suspected && <p className="text-sm text-rose-700 font-bold">Nghi ngờ phá hoại: hủy từ 2 lần trở lên trong 5 ngày đầu sau khi tạo tài khoản.</p>}
+        {/* i18n-exempt-end */}
         <p className="text-sm">Trạng thái: {u.disabled ? <span className="text-rose-700 font-bold">Bị khóa — “{u.disabled.reason}” ({fmtTime(u.disabled.at)})</span> : <span className="text-emerald-700">Đang hoạt động</span>}</p>
         <div className="flex flex-wrap gap-2 pt-2">
           {u.disabled

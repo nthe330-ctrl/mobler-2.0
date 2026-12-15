@@ -55,9 +55,10 @@ check('like được', l1.data.likes === 1 && l1.data.likedByMe === true, l1.dat
 const l2 = await api('POST', `/reviews/${rid}/like`, {}, B);
 check('bấm lần nữa là bỏ like (không cộng dồn)', l2.data.likes === 0 && l2.data.likedByMe === false, l2.data);
 await api('POST', `/reviews/${rid}/like`, {}, B);
-await api('POST', `/reviews/${rid}/like`, {}, A);
+const self = await api('POST', `/reviews/${rid}/like`, {}, A);
+check('tác giả không tự like được', self.status === 403 && self.data.code === 'SELF_LIKE', self.data);
 const after = (await api('GET', `/shops/${shop.id}/reviews`, undefined, A)).data.reviews.find((r: any) => r.id === rid);
-check('hai người like → đếm 2', after.likes === 2, after.likes);
+check('tự like không được đếm → vẫn 1', after.likes === 1, after.likes);
 check('mỗi người chỉ tính một lần', new Set(after.liked_by).size === after.liked_by.length, after.liked_by);
 check('chưa đăng nhập thì không like được', (await api('POST', `/reviews/${rid}/like`, {})).status === 401);
 check('đánh giá không tồn tại → 404', (await api('POST', '/reviews/khong-co/like', {}, B)).status === 404);

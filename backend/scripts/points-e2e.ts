@@ -64,6 +64,9 @@ async function visit(n: number, endVisit = n > 0) {
   const id = mk.data.booking?.id;
   await api('PUT', `/merchant/bookings/${id}/status`, { status: 'confirmed' }, sToken);
   await api('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(id) }, sToken);
+  // One counted visit per shop per day (red-team B3): visit n is stamped as scanned n days ago.
+  const arrived = db.getRawDb().bookings.find((b: any) => b.id === id)?.status_history?.find((h: any) => h.status === 'arrived');
+  if (arrived && n > 0) arrived.at = new Date(Date.now() - n * 86400000).toISOString();
   if (endVisit) await api('PUT', `/merchant/bookings/${id}/status`, { status: 'completed' }, sToken);
   return id;
 }

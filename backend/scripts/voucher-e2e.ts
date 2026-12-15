@@ -75,7 +75,8 @@ await run(3988, async call => {
   check('NEWBIE suggested to a new customer', offered.includes('NEWBIE'), offered);
   check('VIP not suggested to a new customer', !offered.includes('VIP'), offered);
   check('untargeted voucher suggested to everyone', offered.includes('MIN50'), offered);
-  check('VIP code still validates for a new customer (by design)', (await validate('VIP', 100000, c.token)).status === 200);
+  const vipNew = await validate('VIP', 100000, c.token);
+  check('VIP code is refused for a new customer (owner 15/12/2026)', vipNew.status === 404 && vipNew.data?.code === 'VOUCHER_NOT_FOR_YOU', vipNew);
   check('my-vouchers needs login', (await call('GET', `/shops/${a.shopId}/my-vouchers`)).status === 401);
   check('my-vouchers is customer-only', (await call('GET', `/shops/${a.shopId}/my-vouchers`, undefined, a.token)).status === 403);
   check('applyToAllCustomers:true wins over a stale audience list', offered.includes('EVERYONE'), offered);

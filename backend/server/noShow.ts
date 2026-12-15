@@ -223,14 +223,26 @@ export function releaseNoShowMark(userId: string, bookingId = ''): void {
 }
 
 /** What a shop sees about a customer when a booking request arrives. */
-export function reliabilityOf(userId: string): { noShows: number; completed: number; windowDays: number; creditScore: number | null } {
+/** Owner 15/12/2026 (red-team E1): a guest who cancelled 2+ times in the account's first 5 days. */
+export const SUSPECT_CANCELS = 2, SUSPECT_FIRST_DAYS = 5;
+export function isSuspectedSaboteur(userId: string): boolean {
+  const user = db.findUserById(userId);
+  const born = Date.parse(user?.created_at || '');
+  if (!Number.isFinite(born)) return false;
+  const end = born + SUSPECT_FIRST_DAYS * 86_400_000;
+  const early = db.getBookingsByUserId(userId).filter(b => (b.status_history || []).some(h =>
+    h.status === 'cancelled' && h.by === 'customer' && Date.parse(h.at) <= end));
+  return early.length >= SUSPECT_CANCELS;
+}
+
+export function reliabilityOf(userId: string): { noShows: number; completed: number; windowDays: number; creditScore: number | null; suspected: boolean } {
   const since = Date.now() - RELIABILITY_WINDOW_DAYS * 86_400_000;
   const user = db.findUserById(userId);
   const noShows = (user?.no_show_history || []).filter(h => Date.parse(h.at) >= since).length;
   const completed = db.getRawDb().bookings.filter(
     b => b.user_id === userId && b.status === 'completed' && Date.parse(b.updated_at || b.created_at) >= since
   ).length;
-  return { noShows, completed, windowDays: RELIABILITY_WINDOW_DAYS, creditScore: creditOf(userId)?.score ?? null };
+  return { noShows, completed, windowDays: RELIABILITY_WINDOW_DAYS, creditScore: creditOf(userId)?.score ?? null, suspected: isSuspectedSaboteur(userId) };
 }
 
 /**

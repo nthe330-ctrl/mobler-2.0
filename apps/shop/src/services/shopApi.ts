@@ -73,7 +73,7 @@ export const shopApi = {
   },
 
   getBookings(shopId: string, date?: string) {
-    return http.get<{ bookings: BookingDTO[]; clock: { today: string; now: string }; reliability?: Record<string, { creditScore: number | null }> }>(
+    return http.get<{ bookings: BookingDTO[]; clock: { today: string; now: string }; reliability?: Record<string, { creditScore: number | null; suspected?: boolean }> }>(
       `/merchant/shops/${shopId}/bookings${date ? `?date=${date}` : ''}`
     );
   },
@@ -94,6 +94,11 @@ export const shopApi = {
   },
 
   /** Move a booking that is not seated yet to another table; the guest is told and may answer. */
+  /** Report a booking the shop thinks is sabotage to MOBLER support (red-team D3); the guest is not told. */
+  reportBooking(bookingId: string, note: string) {
+    return http.post<{ report: { id: string; created_at: string } }>(`/merchant/bookings/${bookingId}/report`, { note });
+  },
+
   changeBookingTable(bookingId: string, tableId: string, reason: TableChangeReason, note?: string) {
     return http.put<{ booking: BookingDTO }>(`/merchant/bookings/${bookingId}/table`, { table_id: tableId, reason, ...(note ? { note } : {}) });
   },

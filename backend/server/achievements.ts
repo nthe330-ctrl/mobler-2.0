@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { db, UserRecord } from './db';
+import { db, UserRecord, BookingRecord } from './db';
+import { clockForShop } from './clock';
 import {
   ACHIEVEMENTS, AchievementDef, AchievementStats, EMPTY_STATS, buildProgress
 } from '../../shared/achievements';
@@ -21,7 +22,6 @@ import { POINTS_PER_VISIT, POINTS_PER_REVIEW, POINTS_REVIEW_PHOTO_BONUS, resolve
  * `pending`, `confirmed`, `cancelled` and `rejected` never count — no visit happened.
  */
 const VISIT_STATUSES = CHECKED_IN_BOOKING_STATUSES;
-const CHECKED_IN_STATUSES = CHECKED_IN_BOOKING_STATUSES;
 
 export interface PersonalVoucher {
   id: string;
@@ -38,6 +38,32 @@ export interface PersonalVoucher {
   used_at?: string;
   created_at: string;
   expires_at: string;
+}
+
+/**
+ * When the shop really scanned the guest in, on that shop's clock. The booked date/time is the
+ * guest's own claim (red-team B1); only rows from before check-in was recorded fall back to it.
+ */
+export function checkInAt(b: BookingRecord): { date: string; time: string } {
+  const at = (b.status_history || []).filter(h => h.status === 'arrived').pop()?.at;
+  if (!at) return { date: b.date, time: b.time };
+  const c = clockForShop(b.shop_id, new Date(at));
+  return { date: c.today, time: c.now };
+}
+
+/**
+ * Visits that earn anything: at most one per shop per real check-in day (red-team B3), so a
+ * book-scan-close loop with a friendly shop earns one visit, not one per lap.
+ */
+export function countedVisits(bookings: BookingRecord[]): BookingRecord[] {
+  const seen = new Set<string>();
+  return bookings.filter(b => {
+    if (!VISIT_STATUSES.includes(b.status)) return false;
+    const key = `${b.shop_id}|${checkInAt(b).date}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Pull a district/area name out of a free-text Vietnamese address. */
@@ -67,9 +93,9 @@ function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: numb
  * Visits are walked in chronological order; two check-ins at the same shop add 0,
  * and a shop without coordinates is skipped rather than guessed.
  */
-function travelDistanceKm(visits: { shop_id: string; date: string; time: string }[]): number {
+function travelDistanceKm(visits: BookingRecord[]): number {
   const points = visits
-    .slice()
+    .map(b => ({ shop_id: b.shop_id, ...checkInAt(b) }))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .map(v => db.getShopById(v.shop_id)?.location)
     .filter((l): l is { lat: number; lng: number } => !!l && Number.isFinite(l.lat) && Number.isFinite(l.lng));
@@ -81,8 +107,9 @@ function travelDistanceKm(visits: { shop_id: string; date: string; time: string 
 /** Compute every achievement metric for a customer from their real bookings & reviews. */
 export function computeStats(userId: string): AchievementStats {
   const bookings = db.getBookingsByUserId(userId);
-  const visits = bookings.filter(b => VISIT_STATUSES.includes(b.status));
-  const checkedIn = bookings.filter(b => CHECKED_IN_STATUSES.includes(b.status));
+  const visits = countedVisits(bookings);
+  // Hours are read off the real scan: 00:00–03:59 is still the night, not a dawn visit.
+  const hours = visits.map(b => checkInAt(b).time);
 
   const shopVisitCount = new Map<string, number>();
   const districts = new Set<string>();
@@ -102,12 +129,12 @@ export function computeStats(userId: string): AchievementStats {
     shops_visited: shopVisitCount.size,
     reviews_with_photo: reviewsWithPhoto,
     photos_posted: photos,
-    morning_bookings: visits.filter(b => b.time < '08:00').length,
+    morning_bookings: hours.filter(t => t >= '04:00' && t < '08:00').length,
     vip_shops: [...shopVisitCount.values()].filter(n => n >= 5).length,
     districts_visited: districts.size,
     travel_distance_km: travelDistanceKm(visits),
     review_likes: likes,
-    night_bookings: checkedIn.filter(b => b.time >= '23:00').length
+    night_bookings: hours.filter(t => t >= '23:00' || t < '04:00').length
   };
 }
 
@@ -195,7 +222,7 @@ export function syncUserAchievements(userId: string): SyncResult {
      facts — the bookings table and the unlocked-missions map — so calling this twice
      yields the same number. A second QR scan, a page reload, or the shop pressing
      "Hoàn tất" after check-in cannot inflate it. */
-  const visits = db.getBookingsByUserId(userId).filter(b => VISIT_STATUSES.includes(b.status)).length;
+  const visits = countedVisits(db.getBookingsByUserId(userId)).length;
   const reviewCount = db.getRawDb().reviews.filter((r: any) => r.userId === userId).length;
   user.points =
     visits * POINTS_PER_VISIT +
@@ -234,7 +261,7 @@ export function syncUserAchievements(userId: string): SyncResult {
  * customer has never actually checked in at are left out entirely — no title to show yet.
  */
 export function getShopLoyalty(userId: string): ShopLoyalty[] {
-  const visits = db.getBookingsByUserId(userId).filter(b => VISIT_STATUSES.includes(b.status));
+  const visits = countedVisits(db.getBookingsByUserId(userId));
   const reviews = db.getRawDb().reviews.filter((r: any) => r.userId === userId);
 
   const byShop = new Map<string, { visitDates: string[]; reviewDates: (string | null)[]; name: string; image?: string }>();

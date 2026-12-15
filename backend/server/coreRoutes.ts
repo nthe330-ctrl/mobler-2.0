@@ -1,6 +1,6 @@
 import { Express, Request, Response } from 'express';
 import nodeCrypto from 'node:crypto';
-import { db, isSettledOrder, ORDER_TRANSITIONS, UserRecord, OrderRecord, BookingRecord, DEFAULT_SLOT_DURATION_MIN } from './db';
+import { db, isSettledOrder, netRevenue, ORDER_TRANSITIONS, UserRecord, OrderRecord, BookingRecord, DEFAULT_SLOT_DURATION_MIN } from './db';
 import {
   AuthRequest,
   authenticateToken,
@@ -30,7 +30,7 @@ import { sanitizeOrderItem, type BookingOrderItem } from '../../shared/orderItem
 import { nameWithAddons, pickAddons } from '../../shared/menuAddons';
 import { CoffeeShop } from '../../shared/types';
 import { fitsParty } from '../../shared/floorPlan';
-import { segmentOfCustomer, voucherTargetsSegment } from '../../shared/customerSegment';
+import { segmentOfCustomer, voucherIsForEveryone, voucherTargetsSegment } from '../../shared/customerSegment';
 import { composeAddress, geocodeShopAddress, resolveDivisions } from './geo';
 import {
   AccountType,
@@ -211,7 +211,18 @@ function resolveVoucher(code: string, shopId: string | undefined, userId: string
   const v = pool.find((x: any) => String(x.code).toUpperCase() === wanted) || null;
   // Anonymous callers cannot be counted; booking and ordering always carry a user.
   if (v && userId && shopId && v.per_customer_limit > 0 && voucherUsesBy(userId, String(shopId), wanted) >= v.per_customer_limit) return null;
+  if (v && !voucherOpenTo(v, userId)) return null;
   return v;
+}
+
+/**
+ * A shop voucher aimed at some customer groups is usable ONLY by those groups (owner 15/12/2026,
+ * red-team D1): a shared code does nothing for anyone else. Anonymous callers cannot be placed.
+ */
+function voucherOpenTo(v: any, userId: string | undefined): boolean {
+  if (!v.shop_id || v.personal || voucherIsForEveryone(v)) return true;
+  if (!userId) return false;
+  return voucherTargetsSegment(v, segmentOfCustomer(getShopLoyalty(userId).find(l => l.shop_id === v.shop_id)));
 }
 
 /**
@@ -233,6 +244,8 @@ function voucherRefusal(code: unknown, shopId: string, userId: string | undefine
   const today = new Date().toISOString().slice(0, 10);
   const s: any = (db.getShopCollection(shopId, 'vouchers') as any[]).find(x => String(x.code).toUpperCase() === wanted);
   if (s) {
+    const rec = shopVouchersAsRecords(shopId).find(x => x.code.toUpperCase() === wanted);
+    if (rec && !voucherOpenTo(rec, userId)) return no('VOUCHER_NOT_FOR_YOU', 'Mã này chỉ dành cho một nhóm khách của quán');
     if (s.usageLimit > 0 && (s.usedCount || 0) >= s.usageLimit) return no('VOUCHER_EXHAUSTED', 'Voucher đã hết lượt sử dụng');
     if (userId && s.perCustomerLimit > 0 && voucherUsesBy(userId, shopId, wanted) >= s.perCustomerLimit) return no('VOUCHER_ALREADY_USED', 'Bạn đã dùng mã này');
     if (s.endDate && s.endDate.slice(0, 10) < today) return no('VOUCHER_EXPIRED', 'Mã đã hết hạn');
@@ -717,6 +730,11 @@ export function registerCoreRoutes(app: Express) {
         code: 'REVIEW_ALREADY_SUBMITTED'
       });
     }
+    // Stars are the guest's own choice: no server default that rates a shop 4–5 for them (red-team C2).
+    const m = metrics || {};
+    if (!['noise', 'seating', 'accuracy'].every(k => Number.isInteger(m[k]) && m[k] >= 1 && m[k] <= 5)) {
+      return res.status(400).json({ error: 'Vui lòng chấm sao (1–5) cho đánh giá', code: 'REVIEW_RATING_REQUIRED' });
+    }
     const newReview = {
       id: `rev-${Date.now()}`,
       shop_id: shopId,
@@ -733,7 +751,7 @@ export function registerCoreRoutes(app: Express) {
       content,
       likes: 0,
       comments: 0,
-      metrics: metrics || { noise: 4, seating: 5, accuracy: 5 }
+      metrics: { noise: m.noise, seating: m.seating, accuracy: m.accuracy }
     };
     db.addReview(newReview as any);
     publish([topics.shop(shopId)], 'review', { action: 'created', review: newReview });
@@ -815,6 +833,7 @@ export function registerCoreRoutes(app: Express) {
     const review = findReview(req.params.id);
     if (!review) return res.status(404).json({ error: 'Không tìm thấy đánh giá', code: 'REVIEW_NOT_FOUND' });
     const me = req.user!.userId;
+    if (review.userId === me) return res.status(403).json({ error: 'Không thể tự thích đánh giá của mình', code: 'SELF_LIKE' }); // red-team C1
     const liked = Array.isArray(review.liked_by) ? review.liked_by : [];
     // Toggle by identity, never by incrementing — a double tap must land back where it started.
     review.liked_by = liked.includes(me) ? liked.filter((u: string) => u !== me) : [...liked, me];
@@ -918,18 +937,20 @@ export function registerCoreRoutes(app: Express) {
   app.post('/api/bookings', authenticateToken, requireAccount('customer'), (req: AuthRequest, res: Response) => {
     try {
       const body = req.body || {};
-      const { shop_id, date, time, note, order, payment_method, deposit_fee, grand_total } = body;
+      const { shop_id, date, time, note, order, payment_method } = body;
+      // No shop can switch a deposit on and nothing collects one: the client's deposit_fee is ignored (red-team D0).
+      const deposit_fee = 0;
       // Discounts are recomputed on the server from a real, usable voucher.
       const priced = pricedPreorder(String(shop_id || ''), order);
       if (priced === null) return res.status(400).json({ error: 'Món không tồn tại hoặc đang tắt', code: 'PRODUCT_NOT_FOUND' });
       let voucher_applied: any = undefined;
       let discount_amount = 0;
       if (body.voucher_applied?.code) {
-        const orderValue = (priced?.subtotal || 0) + (Number(deposit_fee) || 0);
+        const orderValue = priced?.subtotal || 0;
         const refused = voucherRefusal(body.voucher_applied.code, String(shop_id || ''), req.user!.userId, orderValue, priced?.lines);
         if (refused) return res.status(409).json({ ...refused, detail: { ...refused.detail, total: orderValue } });
         const v = resolveVoucher(body.voucher_applied.code, String(shop_id || ''), req.user!.userId)!;
-        discount_amount = Math.round(voucherDiscount(v, orderValue, priced?.lines));
+        discount_amount = Math.round(Math.min(voucherDiscount(v, orderValue, priced?.lines), orderValue)); // never more than the order (D5)
         voucher_applied = { code: v.code, discount: discount_amount, label: v.title };
       }
       const guests = Math.max(1, Math.min(50, Number(body.guests) || 2));
@@ -1078,9 +1099,9 @@ export function registerCoreRoutes(app: Express) {
         // No payment provider callback is wired up here. A chosen online method is not
         // proof that money was received; only the shop can settle it after confirmation.
         payment_status: payment_method && payment_method !== 'at_store' ? 'pending_online' : 'pending_store',
-        deposit_fee: Number(deposit_fee) || 0,
+        deposit_fee,
         discount_amount,
-        grand_total: Math.max(0, (priced?.subtotal || 0) + (Number(deposit_fee) || 0) - discount_amount),
+        grand_total: Math.max(0, (priced?.subtotal || 0) - discount_amount),
         status_history: [
           { status: 'pending', at: now, by: 'customer' },
           ...(autoConfirm ? [{ status: 'confirmed' as BookingStatus, at: now, by: 'system' as const }] : [])
@@ -1363,10 +1384,8 @@ export function registerCoreRoutes(app: Express) {
    * aim one at a tier and nobody in that tier would ever hear about it: `targetAudiences`
    * was written to the database and read by nothing.
    *
-   * Deliberately a suggestion list, not a gate. A customer who types a code aimed at
-   * another tier is still served by `/api/vouchers/validate` exactly as before. Not showing
-   * somebody a voucher they were never told about costs them nothing; refusing a code a
-   * friend passed on would be a new way for a booking to fail, and that was not asked for.
+   * Since 15/12/2026 the audience is also a gate (owner, red-team D1): a code aimed at another
+   * group is refused with VOUCHER_NOT_FOR_YOU, so a shared code does nothing (see voucherOpenTo).
    *
    * The customer's own wallet vouchers are included: those are already theirs, they were
    * just as invisible, and the question this list answers is "what can I use here".
@@ -1984,7 +2003,7 @@ export function registerCoreRoutes(app: Express) {
     const priced = pricedPreorder(shop.id, req.body?.order);
     if (priced === null) return res.status(400).json({ error: 'Món không tồn tại hoặc đang tắt', code: 'PRODUCT_NOT_FOUND' });
     const order = priced ? { items: priced.items, subtotal: priced.subtotal, total: priced.subtotal } : undefined;
-    const value = (order?.subtotal || 0) + (booking.deposit_fee || 0);
+    const value = order?.subtotal || 0; // deposits are never counted toward a voucher (D0)
     const { discount, dropped } = editedDiscount(booking, value, priced?.lines);
     if (dropped && req.body?.accept_voucher_drop !== true) {
       return res.status(409).json({ error: 'Mã giảm giá không còn áp dụng cho đơn mới', code: 'VOUCHER_DROPPED', detail: { code: booking.voucher_applied!.code } });
@@ -2188,15 +2207,13 @@ export function registerCoreRoutes(app: Express) {
   app.get('/api/merchant/shops/:id/analytics', ...shopOnly, requireShopAccess(), (req: AuthRequest, res: Response) => {
     const shopId = req.params.id;
     const orders = db.getOrdersByShopId(shopId);
-    const settledOrders = orders.filter(isSettledOrder);
     const bookings = db.getBookingsByShopId(shopId);
     const reviews = db.getReviewsByShopId(shopId);
     const { today } = clockForShop(shopId);
-    const todayOrders = settledOrders.filter(o => o.created_at.startsWith(today));
     res.json({
       metrics: {
-        todayRevenue: todayOrders.reduce((s, o) => s + (o.total || 0), 0),
-        totalRevenue: settledOrders.reduce((s, o) => s + (o.total || 0), 0),
+        todayRevenue: netRevenue(orders, iso => iso.startsWith(today)), // refunds come off the day given
+        totalRevenue: netRevenue(orders),
         totalBookings: bookings.length,
         todayBookings: bookings.filter(b => b.date === today).length,
         upcomingBookings: bookings.filter(b => isActiveBooking(b.status)).length,

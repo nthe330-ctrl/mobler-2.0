@@ -54,7 +54,7 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
    * The server asked first: the table is held for a booked guest (with the minutes until they
    * are due) or marked "reserved" by hand. Agree resends with the answers given so far.
    */
-  const [ask, setAsk] = useState<{ kind: 'seat' | 'move' | 'merge'; code: 'TABLE_HELD' | 'TABLE_RESERVED'; time: string; minutes: number; accepted: Accepts } | null>(null);
+  const [ask, setAsk] = useState<{ kind: 'seat' | 'move' | 'merge'; code: 'TABLE_HELD' | 'TABLE_RESERVED'; time: string; minutes: number; pending?: boolean; accepted: Accepts } | null>(null);
 
   // `tables` is reloaded on every live table event; the parties change exactly then.
   useEffect(() => {
@@ -90,7 +90,7 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
   const base = `/merchant/shops/${shopId}/sessions`;
   const asked = (kind: 'seat' | 'move' | 'merge', accepted: Accepts) => (e: any) => {
     if (e?.code !== 'TABLE_HELD' && e?.code !== 'TABLE_RESERVED') return false;
-    setAsk({ kind, code: e.code, time: e?.data?.detail?.time || '', minutes: Number(e?.data?.detail?.minutes) || 0, accepted });
+    setAsk({ kind, code: e.code, time: e?.data?.detail?.time || '', minutes: Number(e?.data?.detail?.minutes) || 0, pending: e?.data?.detail?.pending === true, accepted });
     return true;
   };
   const flags = (a: Accepts) => ({ ...(a.reserved ? { accept_reserved: true } : {}), ...(a.held ? { accept_held: true } : {}) });
@@ -224,7 +224,7 @@ export default function TableBoard({ shopId, tables, board, isToday, onOpenTill,
               <p className="text-[11px] font-bold text-amber-800">
                 {ask.code === 'TABLE_RESERVED'
                   ? t('shop.error.TABLE_RESERVED')
-                  : tf(ask.minutes >= 0 ? 'shop.board.heldConfirm' : 'shop.board.heldConfirmLate', { time: ask.time, minutes: Math.abs(ask.minutes) })}
+                  : tf(ask.pending ? 'shop.board.heldConfirmPending' : ask.minutes >= 0 ? 'shop.board.heldConfirm' : 'shop.board.heldConfirmLate', { time: ask.time, minutes: Math.abs(ask.minutes) })}
               </p>
               <div className="grid grid-cols-2 gap-1.5">
                 <button onClick={agree} disabled={busy} className={`${btn} bg-gray-900 text-white`}>{t('shop.board.agree')}</button>

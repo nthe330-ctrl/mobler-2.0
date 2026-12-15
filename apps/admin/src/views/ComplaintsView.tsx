@@ -8,7 +8,8 @@ const REASON: Record<string, string> = {
   no_table_on_arrival: 'Đã đến nhưng không có bàn',
   wrong_no_show: 'Bị ghi "không đến" sai',
   shop_cancelled: 'Quán huỷ / từ chối không rõ lý do',
-  other: 'Lý do khác'
+  other: 'Lý do khác',
+  shop_report: 'Quán báo cáo nghi ngờ phá hoại'
 };
 const STATUS: Record<string, string> = { open: 'Đang mở', resolved: 'Đã xử lý', rejected: 'Không chấp nhận' };
 const BOOKING: Record<string, string> = {
@@ -102,7 +103,7 @@ export default function ComplaintsView({ onOpenUser, onChanged }: { onOpenUser: 
               {current.messages.length === 0 && <li className="text-sm text-gray-500">Khách chưa ghi thêm gì.</li>}
               {current.messages.map((m: any, i: number) => (
                 <li key={i} className={`rounded-xl px-3 py-2 text-sm max-w-[85%] ${m.from === 'support' ? 'ml-auto bg-slate-900 text-white' : 'bg-gray-100'}`}>
-                  <p className="text-[11px] opacity-70">{m.from === 'support' ? `Tổng đài · ${m.author_name}` : 'Khách'} · {fmtTime(m.at)}</p>
+                  <p className="text-[11px] opacity-70">{m.from === 'support' ? `Tổng đài · ${m.author_name}` : m.from === 'shop' ? `Quán · ${m.author_name || ''}` : 'Khách'} · {fmtTime(m.at)}</p>
                   <p className="whitespace-pre-wrap">{m.text}</p>
                 </li>
               ))}

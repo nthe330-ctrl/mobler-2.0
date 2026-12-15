@@ -15,7 +15,7 @@ import { AdminAuditEntry, db, UserRecord } from './db';
 import { AuthRequest, authenticateToken, hashPassword, rateLimit, requireAdmin } from './auth';
 import { paginate } from './locality/routes';
 import { creditAdminRevert, creditAdminUnlock, creditOf } from './credit';
-import { releaseNoShowMark } from './noShow';
+import { isSuspectedSaboteur, releaseNoShowMark } from './noShow';
 import { notify } from './notifications';
 import { publish, topics } from './realtime';
 import { normalizePhone } from '../../shared/booking';
@@ -79,13 +79,15 @@ function target(id: string): UserRecord | null {
 const listUser = (u: UserRecord) => ({
   // No phone or email in lists (spec 4): those appear only on the detail page.
   id: u.id, name: u.name, account_type: u.account_type, disabled: !!u.disabled,
-  shops: (u.owned_shops || []).length, created_at: u.created_at
+  shops: (u.owned_shops || []).length, created_at: u.created_at,
+  suspected: u.account_type === 'customer' && isSuspectedSaboteur(u.id)
 });
 
 /** The detail view of a person. Never includes the password hash. */
 const detailUser = (u: UserRecord) => ({
   id: u.id, name: u.name, phone: u.phone, email: u.email, account_type: u.account_type,
-  disabled: u.disabled || null, owned_shops: u.owned_shops || [], created_at: u.created_at, updated_at: u.updated_at
+  disabled: u.disabled || null, owned_shops: u.owned_shops || [], created_at: u.created_at, updated_at: u.updated_at,
+  suspected: u.account_type === 'customer' && isSuspectedSaboteur(u.id)
 });
 
 const suspension = (s: CoffeeShop) => (s as any).admin_suspended as { at: string; by: string; reason: string; prev_is_partner: boolean } | undefined;

@@ -110,6 +110,21 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
   const [bookings, setBookings] = useState<BookingDTO[]>([]);
   /** Credit score per customer (shop-only). Refreshed by the board load and by live `credit` events. */
   const [credit, setCredit] = useState<Record<string, number>>({});
+  // Guests who cancelled 2+ times in their account's first 5 days (owner 15/12/2026).
+  const [suspects, setSuspects] = useState<Set<string>>(new Set());
+  const [reporting, setReporting] = useState<{ id: string; note: string; error?: string | null } | null>(null);
+  const [reported, setReported] = useState<Set<string>>(new Set());
+  const sendReport = async () => {
+    if (!reporting?.note.trim()) return;
+    try {
+      await shopApi.reportBooking(reporting.id, reporting.note.trim());
+      setReported(prev => new Set(prev).add(reporting.id));
+      setReporting(null);
+      showToast(t('shop.live.reportSent'), 'new');
+    } catch (err: any) {
+      setReporting(r => r && { ...r, error: apiError(err) });
+    }
+  };
   const [tables, setTables] = useState<AvailabilityResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -176,6 +191,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
       const [b, board] = await Promise.all([shopApi.getBookings(shop.id, date), shopApi.getTables(shop.id, date)]);
       setBookings(b.bookings);
       setCredit(Object.fromEntries(Object.entries(b.reliability || {}).flatMap(([id, r]) => (r.creditScore == null ? [] : [[id, r.creditScore]]))));
+      setSuspects(new Set(Object.entries(b.reliability || {}).filter(([, r]) => r.suspected).map(([id]) => id)));
       setClock(b.clock);
       if (!dateWasChosen.current && b.clock?.today && b.clock.today !== dateRef.current) {
         dateWasChosen.current = true;
@@ -291,6 +307,7 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
       ]);
       setBookings(b.bookings);
       setCredit(Object.fromEntries(Object.entries(b.reliability || {}).flatMap(([id, r]) => (r.creditScore == null ? [] : [[id, r.creditScore]]))));
+      setSuspects(new Set(Object.entries(b.reliability || {}).filter(([, r]) => r.suspected).map(([id]) => id)));
       setClock(b.clock);
       setTables(board);
       const pending = all.bookings.filter(needsAnswer);
@@ -637,6 +654,9 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
                           {tf('shop.live.credit', { score: credit[b.user_id] })}
                         </span>
                       )}
+                      {suspects.has(b.user_id) && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-rose-600 text-white border-rose-700" title={t('shop.live.suspectedHint')}>{t('shop.live.suspected')}</span>
+                      )}
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS_STYLE[b.status]}`}>{statusLabel(b.status)}</span>
                       {isFlash && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">{t('shop.live.newBadge')}</span>}
                       <span className="text-[11px] font-mono text-gray-400">{b.id}</span>
@@ -674,6 +694,19 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
                         {t('shop.incoming.changeKicker')}: {localizeTableName(b.table_name, t)} → {localizeTableName(b.change_request.table_name, t)} · {tf('shop.board.partyGuests', { n: b.change_request.guests })}
                       </p>
                     )}
+                    {reporting?.id === b.id && (
+                      <div className="mt-2 p-2.5 rounded-xl border border-rose-200 bg-rose-50 space-y-2 text-xs">
+                        <p className="font-bold">{tf('shop.live.reportTitle', { guest: b.user_name })}</p>
+                        <textarea value={reporting.note} onChange={e => setReporting({ ...reporting, note: e.target.value })} maxLength={1000} rows={2}
+                          placeholder={t('shop.live.reportNote')} aria-label={t('shop.live.reportNote')} className="w-full rounded-lg border border-gray-200 px-2 py-1.5" />
+                        {reporting.error && <p role="alert" className="text-rose-700">{reporting.error}</p>}
+                        <div className="flex gap-2">
+                          <button onClick={sendReport} disabled={!reporting.note.trim()}
+                            className="rounded-lg bg-rose-700 text-white px-3 min-h-[40px] font-bold disabled:opacity-40">{t('shop.live.reportSend')}</button>
+                          <button onClick={() => setReporting(null)} className="rounded-lg border border-gray-300 px-3 min-h-[40px] font-bold">{t('shop.live.close')}</button>
+                        </div>
+                      </div>
+                    )}
                     {changing?.id === b.id && (
                       <div className="mt-2 p-2.5 rounded-xl border border-gray-200 bg-gray-50 space-y-2 text-xs">
                         <p className="font-bold">{tf('shop.live.changeTableTitle', { guest: b.user_name })}</p>
@@ -703,6 +736,12 @@ export default function LiveBookingsView({ shop, onPendingCountChange, onOpenTil
                     )}
                   </div>
                   <div className="flex sm:flex-col gap-2 sm:w-36 shrink-0">
+                    {reported.has(b.id) ? (
+                      <span className="flex-1 px-3 py-2 rounded-xl border border-rose-200 text-rose-700 text-[11px] font-bold text-center">{t('shop.live.reported')}</span>
+                    ) : reporting?.id !== b.id && (
+                      <button onClick={() => setReporting({ id: b.id, note: '' })}
+                        className="flex-1 px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold">{t('shop.live.report')}</button>
+                    )}
                     {(b.status === 'pending' || b.status === 'confirmed') && changing?.id !== b.id && (
                       <button disabled={busy} onClick={() => setChanging({ id: b.id, tableId: '', reason: '', note: '' })}
                         className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold disabled:opacity-50">{t('shop.live.changeTable')}</button>

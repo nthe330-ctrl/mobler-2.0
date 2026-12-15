@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import express, { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { db, isSettledOrder, OrderRecord, VoucherRecord } from './db';
+import { db, isSettledOrder, netRevenue, OrderRecord, VoucherRecord } from './db';
 import { toCurrencyCode } from '../../shared/currency';
 import { AuthRequest, authenticateToken, requireAccount, requireShopAccess } from './auth';
 import { publish, topics } from './realtime';
@@ -430,13 +430,15 @@ export function registerShopDataRoutes(app: Express) {
     for (const o of settledOrders) {
       const i = idx.get(dayKey(o.created_at));
       if (i !== undefined) {
-        series[i].revenue += o.total || 0;
         series[i].orders++;
-        if (!o.user_id) {
-          series[i].walkInOrders++;
-          series[i].walkInRevenue += o.total || 0;
-        }
+        if (!o.user_id) series[i].walkInOrders++;
       }
+    }
+    // Money per day is net of refunds given that day (owner 15/12/2026).
+    const walkIns = orders.filter(o => !o.user_id);
+    for (const s of series) {
+      s.revenue = netRevenue(orders, iso => dayKey(iso) === s.date);
+      s.walkInRevenue = netRevenue(walkIns, iso => dayKey(iso) === s.date);
     }
     for (const b of bookings) {
       if (b.status === 'cancelled' || b.status === 'rejected') continue;
@@ -458,12 +460,12 @@ export function registerShopDataRoutes(app: Express) {
     bookings.filter(b => b.status !== 'cancelled' && b.status !== 'rejected').forEach(b => hours[Number(b.time.slice(0, 2))].bookings++);
 
     const today = now.toISOString().slice(0, 10);
-    const totalRevenue = settledOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const totalRevenue = netRevenue(orders);
     const ratings = reviews.map((r: any) => r.metrics?.accuracy).filter((x: any) => typeof x === 'number');
     res.json({
       totals: {
         revenue: totalRevenue,
-        todayRevenue: settledOrders.filter(o => dayKey(o.created_at) === today).reduce((s, o) => s + (o.total || 0), 0),
+        todayRevenue: netRevenue(orders, iso => dayKey(iso) === today),
         orders: settledOrders.length,
         bookings: bookings.length,
         activeBookings: bookings.filter(b => isActiveBooking(b.status)).length,

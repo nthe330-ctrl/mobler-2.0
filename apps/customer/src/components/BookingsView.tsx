@@ -88,7 +88,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
   const [cancelTarget, setCancelTarget] = useState<ReturnType<typeof toDisplay> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [reviewText, setReviewText] = useState('');
-  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewRating, setReviewRating] = useState(0);
   const [reviewSending, setReviewSending] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   /* Photos attached to the review being written. Each is uploaded as soon as it is
@@ -280,7 +280,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
   const closeModal = () => {
     setSelectedBooking(null);
     setReviewText('');
-    setReviewRating(5);
+    setReviewRating(0);
     setReviewPhotos([]);
     setReviewError(null);
     window.dispatchEvent(new CustomEvent('show-bottom-nav'));
@@ -703,7 +703,7 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
                       {reviewError && <p className="text-[11px] font-bold text-rose-600">{reviewError}</p>}
                       <button
                         type="button"
-                        disabled={!reviewText.trim() || reviewSending}
+                        disabled={!reviewText.trim() || !reviewRating || reviewSending}
                         onClick={handleSubmitReview}
                         className="w-full py-2.5 rounded-xl bg-[#800020] hover:bg-[#6b001b] text-white text-xs font-bold disabled:opacity-50"
                       >

@@ -5,6 +5,7 @@
  *   npm run test:achievements
  */
 import { publishTestFloorPlan } from './lib/testFloorPlan';
+import { zoneAt } from './lib/testClock';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -131,13 +132,19 @@ async function main() {
     const sa = await call('GET', '/me/achievements', undefined, seeded.data.token);
     check('demo customer has no fake progress', sa.data.achieved === 0 && seeded.data.user.points === 0, { achieved: sa.data.achieved, points: seeded.data.user.points });
 
-    const shop = await call('POST', '/shop/auth/register', {
-      owner_name: 'Chủ', phone: '0902000099', email: 'ach@shop.vn', password: 'shoppass',
-      shop: { name: 'Quán Sớm', address: '12 Lê Lợi, Bến Nghé, Quận 1, TP.HCM' }
-    });
-    const S = shop.data.token;
-    const shopId = shop.data.shop.id;
-    await publishTestFloorPlan(call, shopId, shop.data.token);
+    // One counted visit per shop per day (red-team B3): the three dawn visits are at three shops,
+    // each on a zone where it is 06:xx right now, since missions read the real scan time (B1).
+    const makeShop = async (n: number, name: string, zone: string) => {
+      const r = await call('POST', '/shop/auth/register', {
+        owner_name: 'Chủ', phone: `090200009${n}`, email: `ach${n}@shop.vn`, password: 'shoppass',
+        shop: { name, address: '12 Lê Lợi, Bến Nghé, Quận 1, TP.HCM' }
+      });
+      await publishTestFloorPlan(call, r.data.shop.id, r.data.token);
+      await call('PUT', `/merchant/shops/${r.data.shop.id}`, { timezone: zone }, r.data.token);
+      return { S: r.data.token as string, id: r.data.shop.id as string };
+    };
+    const dawnShops = [await makeShop(0, 'Quán Sớm', zoneAt(6)), await makeShop(1, 'Quán Sớm 2', zoneAt(6)), await makeShop(2, 'Quán Sớm 3', zoneAt(6))];
+    const { S, id: shopId } = dawnShops[0];
     const ticket = await call('POST', '/realtime/ticket', undefined, T);
     const stream = openStream(`ticket=${ticket.data.ticket}`);
     await stream.ready;
@@ -146,7 +153,7 @@ async function main() {
     const date = isoInDays(2);
     const morning: string[] = [];
     for (const [i, table] of ['t1', 't2', 't3'].entries()) {
-      const b = await call('POST', '/bookings', { shop_id: shopId, date, time: `0${5 + i}:00`, table_id: table, guests: 2 }, T);
+      const b = await call('POST', '/bookings', { shop_id: dawnShops[i].id, date, time: `0${5 + i}:00`, table_id: table, guests: 2 }, T);
       morning.push(b.data.booking.id);
     }
     const dawn = (x: any) => x.data.achievements.find((a: any) => a.id === 'ach-4');
@@ -167,13 +174,13 @@ async function main() {
     await call('PUT', `/merchant/bookings/${morning[0]}/status`, { status: 'completed' }, S);
     const a1d = await call('GET', '/me/achievements', undefined, T);
     check('completing a checked-in visit does not count it twice', dawn(a1d).progress === 1, dawn(a1d));
-    await complete(S, morning[1]);
+    await complete(dawnShops[1].S, morning[1]);
     const a2 = await call('GET', '/me/achievements', undefined, T);
     check('two checked-in morning visits count (2/3)', dawn(a2).progress === 2 && !dawn(a2).achieved, dawn(a2));
-    check('visited-shop and district progress update on check-in', a2.data.stats.shops_visited === 1 && a2.data.stats.districts_visited === 1, a2.data.stats);
+    check('visited-shop and district progress update on check-in', a2.data.stats.shops_visited === 2 && a2.data.stats.districts_visited === 1, a2.data.stats);
 
     console.log('\nCompleting the mission grants its difficulty-based reward exactly once');
-    await complete(S, morning[2]);
+    await complete(dawnShops[2].S, morning[2]);
     const ev = await stream.waitFor(e => e.event === 'achievement' && e.data.unlocked.some((u: any) => u.id === 'ach-4'));
     check('customer is notified live when the check-in unlocks it', !!ev);
     const a3 = await call('GET', '/me/achievements', undefined, T);
@@ -204,7 +211,7 @@ async function main() {
       order: { items: [{ id: 'coffee', name: 'Cà phê', quantity: 2, price: 1 }], subtotal: 2, total: 2 },
       deposit_fee: 20000, voucher_applied: { code: dawnVoucher.code, discount: 999999 }, discount_amount: 999999, grand_total: 1
     }, T);
-    check('prices and discount recomputed by the server (not client-supplied)', used.data.booking.discount_amount === 100 && used.data.booking.grand_total === 20100, used.data.booking);
+    check('prices, deposit and discount recomputed by the server (not client-supplied)', used.data.booking.discount_amount === 100 && used.data.booking.deposit_fee === 0 && used.data.booking.grand_total === 100, used.data.booking);
     const r3 = await call('GET', '/me/rewards', undefined, T);
     check('voucher marked used', r3.data.vouchers[0].status === 'used');
     const again = await call('POST', '/vouchers/validate', { code: dawnVoucher.code, shop_id: shopId, order_value: 100000 }, T);
@@ -213,25 +220,26 @@ async function main() {
     check('unknown voucher codes are refused with a reason, nothing booked', fake.status === 409 && fake.data.code === 'VOUCHER_INVALID' && !fake.data.booking, fake.data);
 
     console.log('\nMissions need a real QR check-in, and pay for it exactly once');
-    const night = await call('POST', '/bookings', { shop_id: shopId, date, time: '23:00', table_id: 't6', guests: 2 }, T);
+    const nightShop = await makeShop(3, 'Quán Khuya', zoneAt(23));
+    const night = await call('POST', '/bookings', { shop_id: nightShop.id, date, time: '23:00', table_id: 't6', guests: 2 }, T);
     const nightId = night.data.booking.id;
-    await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'confirmed' }, S);
+    await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'confirmed' }, nightShop.S);
     const owl = (x: any) => x.data.achievements.find((a: any) => a.id === 'ach-8');
     const n1 = await call('GET', '/me/achievements', undefined, T);
     check('confirmed alone does not complete the night mission', !owl(n1).achieved, owl(n1));
-    const forced = await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'arrived' }, S);
+    const forced = await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'arrived' }, nightShop.S);
     check('the shop cannot mark arrival without the guest code', forced.status === 403 && forced.data.code === 'CHECKIN_REQUIRES_SCAN', forced.data);
     const nn1 = await call('GET', '/me/achievements', undefined, T);
     check('the refused attempt granted nothing', !owl(nn1).achieved, owl(nn1));
-    await checkIn(S, nightId);
+    await checkIn(nightShop.S, nightId);
     const n2 = await call('GET', '/me/achievements', undefined, T);
     check('Cú Đêm unlocked at the QR check-in', owl(n2).achieved, owl(n2));
     const r4 = await call('GET', '/me/rewards', undefined, T);
     // + the night booking's own visit (4 checked-in visits in total by now)
     const expected4 = dawnPts + missionPoints('ach-8') + visitPoints(1);
     check('points = missions + one point award per visit', r4.data.points === expected4, { got: r4.data.points, expected: expected4 });
-    await checkIn(S, nightId); // re-scan
-    await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'completed' }, S);
+    await checkIn(nightShop.S, nightId); // re-scan
+    await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'completed' }, nightShop.S);
     const r4b = await call('GET', '/me/rewards', undefined, T);
     check('re-scanning and completing pay nothing extra', r4b.data.points === expected4, { got: r4b.data.points, expected: expected4 });
     const n3b = await call('GET', '/me/achievements', undefined, T);
@@ -244,7 +252,7 @@ async function main() {
     const up1 = await call('POST', '/me/uploads', { dataUrl: PNG }, T);
     const up2 = await call('POST', '/me/uploads', { dataUrl: PNG }, T);
     check('guest can upload review photos', up1.status === 201 && up2.status === 201, [up1.status, up2.status]);
-    const rv = await call('POST', `/shops/${shopId}/reviews`, { content: 'Quán đẹp', images: [up1.data.url, up2.data.url] }, T);
+    const rv = await call('POST', `/shops/${shopId}/reviews`, { metrics: { noise: 4, seating: 5, accuracy: 5 },  content: 'Quán đẹp', images: [up1.data.url, up2.data.url] }, T);
     check('review accepted', rv.status === 201);
     check('off-site image URLs are dropped', !JSON.stringify(rv.data.review?.images || []).includes('example.com'), rv.data.review?.images);
     const n3 = await call('GET', '/me/achievements', undefined, T);

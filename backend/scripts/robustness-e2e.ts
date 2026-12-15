@@ -276,7 +276,7 @@ async function main() {
     check('shop confirms', conf.status === 200 && conf.data.booking.status === 'confirmed', conf.data);
     const scan = await call('POST', '/merchant/bookings/check-in', { code: `MOBLER-BOOKING:${bk.data.booking.id}` }, S);
     check('QR check-in works', scan.status === 200 && scan.data.booking.status === 'arrived', scan.data);
-    const rev = await call('POST', `/shops/${shopId}/reviews`, { content: 'ổn' }, T);
+    const rev = await call('POST', `/shops/${shopId}/reviews`, { metrics: { noise: 4, seating: 5, accuracy: 5 },  content: 'ổn' }, T);
     check('review allowed after check-in', rev.status === 201, rev.data);
   } catch (err) {
     failed++;

@@ -162,6 +162,20 @@ export function isSettledOrder(order: Pick<OrderRecord, 'status' | 'payment_stat
   return order.status === 'paid' && order.payment_status === 'paid';
 }
 
+/**
+ * Net takings: a sale counts on the day it was made, a refund comes off on the day it was given
+ * (owner 15/12/2026), so a closed day's figure never changes afterwards. `onDay` picks the days.
+ */
+export function netRevenue(orders: OrderRecord[], onDay: (iso: string) => boolean = () => true): number {
+  let total = 0;
+  for (const o of orders) {
+    if (o.status !== 'paid' || (o.payment_status !== 'paid' && o.payment_status !== 'refunded')) continue;
+    if (onDay(o.created_at)) total += o.total || 0;
+    if (o.refund && onDay(o.refund.at)) total -= o.refund.amount || 0;
+  }
+  return total;
+}
+
 export interface VoucherRecord {
   id: string;
   shop_id?: string;

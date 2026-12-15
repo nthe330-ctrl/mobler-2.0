@@ -19,6 +19,7 @@
  *  - a visit that does not meet a mission's criteria does not advance it.
  */
 import { publishTestFloorPlan } from './lib/testFloorPlan';
+import { zoneAt } from './lib/testClock';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -291,7 +292,7 @@ async function main() {
     check('an anonymous review is refused (401)', anonReview.status === 401, anonReview.data);
     const shopReview = await call('POST', `/shops/${shopId}/reviews`, { content: 'Tự đánh giá' }, S1);
     check('a shop account cannot post a customer review (403)', shopReview.status === 403, shopReview.data);
-    const review = await call('POST', `/shops/${shopId}/reviews`, { content: 'Quán rất đẹp', images: ['https://example.com/1.jpg'] }, T);
+    const review = await call('POST', `/shops/${shopId}/reviews`, { metrics: { noise: 4, seating: 5, accuracy: 5 },  content: 'Quán rất đẹp', images: ['https://example.com/1.jpg'] }, T);
     check('the checked-in guest can review the shop', review.status === 201, review.data);
     check('the review is tied to the check-in that earned it', review.data.review?.booking_id === bookingId, review.data.review);
     check('the review shows up on the shop page', (await call('GET', `/shops/${shopId}`)).data.reviews.some((r: any) => r.id === review.data.review.id));
@@ -306,12 +307,16 @@ async function main() {
 
     // ============================================================ 6. mission progress
     console.log('\n6. Mission progress moves at check-in, exactly once');
-    const nightId = await bookConfirmed(T, S1, shopId, { date, time: '23:00', table_id: 't7' });
+    // Missions read the real scan time and count one visit per shop per day (red-team B1/B3): the
+    // night visit is at the second shop, on a zone where it is 23:xx right now.
+    await publishTestFloorPlan(call, shop2Id, S2);
+    await call('PUT', `/merchant/shops/${shop2Id}`, { timezone: zoneAt(23) }, S2);
+    const nightId = await bookConfirmed(T, S2, shop2Id, { date, time: '23:00', table_id: 't7' });
     const beforeNight = await call('GET', '/me/achievements', undefined, T);
     check('a confirmed-but-not-arrived visit has not counted yet', stat(beforeNight, 'night_bookings') === 0, beforeNight.data.stats);
     check('the night mission is still locked', !mission(beforeNight, 'ach-8')?.achieved, mission(beforeNight, 'ach-8'));
 
-    const nightScan = await call('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(nightId) }, S1);
+    const nightScan = await call('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(nightId) }, S2);
     check('the night visit checks in', nightScan.status === 200, nightScan.data);
     const afterNight = await call('GET', '/me/achievements', undefined, T);
     check('progress counted at check-in, without waiting for "Hoàn tất"', stat(afterNight, 'night_bookings') === 1, afterNight.data.stats);
@@ -322,21 +327,21 @@ async function main() {
     check('its reward was granted', nightPoints > 0 && nightVouchers === 1, rewardsOnce.data);
 
     console.log('\n   re-scanning, reloading and completing do not pay twice');
-    await call('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(nightId) }, S1);
+    await call('POST', '/merchant/bookings/check-in', { code: bookingQrPayload(nightId) }, S2);
     await call('GET', '/me/achievements', undefined, T);
     await call('GET', '/me/achievements', undefined, T);
     const afterRescan = await call('GET', '/me/rewards', undefined, T);
     check('a re-scan adds no points or vouchers', afterRescan.data.points === nightPoints && afterRescan.data.vouchers.filter((v: any) => v.achievement_id === 'ach-8').length === 1, afterRescan.data);
     const reloaded = await call('GET', '/me/achievements', undefined, T);
-    check('reloading does not inflate progress', stat(reloaded, 'night_bookings') === 1 && stat(reloaded, 'shops_visited') === 1, reloaded.data.stats);
+    check('reloading does not inflate progress', stat(reloaded, 'night_bookings') === 1 && stat(reloaded, 'shops_visited') === 2, reloaded.data.stats);
 
-    const complete = await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'completed' }, S1);
+    const complete = await call('PUT', `/merchant/bookings/${nightId}/status`, { status: 'completed' }, S2);
     check('the shop can still finish the visit after check-in', complete.status === 200 && complete.data.booking.status === 'completed', complete.data);
     const afterComplete = await call('GET', '/me/achievements', undefined, T);
-    check('finishing the visit does not count it a second time', stat(afterComplete, 'night_bookings') === 1 && stat(afterComplete, 'shops_visited') === 1, afterComplete.data.stats);
+    check('finishing the visit does not count it a second time', stat(afterComplete, 'night_bookings') === 1 && stat(afterComplete, 'shops_visited') === 2, afterComplete.data.stats);
     const rewardsFinal = await call('GET', '/me/rewards', undefined, T);
     check('finishing the visit pays no second reward', rewardsFinal.data.points === nightPoints && rewardsFinal.data.vouchers.filter((v: any) => v.achievement_id === 'ach-8').length === 1, rewardsFinal.data);
-    check('the completed visit still counts as a visit', (await call('GET', '/me/shop-loyalty', undefined, T)).data.shops.some((s: any) => s.shop_id === shopId));
+    check('the completed visit still counts as a visit', (await call('GET', '/me/shop-loyalty', undefined, T)).data.shops.some((s: any) => s.shop_id === shop2Id));
 
     console.log('\n   a visit that does not meet the criteria does not advance the mission');
     const eveningId = await bookConfirmed(T, S1, shopId, { date, time: '18:00', table_id: 't8' });
@@ -345,7 +350,7 @@ async function main() {
     check('an 18:00 visit adds nothing to the night mission', stat(afterEvening, 'night_bookings') === 1, afterEvening.data.stats);
     check('an 18:00 visit adds nothing to the morning mission', stat(afterEvening, 'morning_bookings') === 0, afterEvening.data.stats);
     check('the morning mission stays locked', !mission(afterEvening, 'ach-4')?.achieved, mission(afterEvening, 'ach-4'));
-    check('a mission far from its target is not marked achieved', !mission(afterEvening, 'ach-1')?.achieved && mission(afterEvening, 'ach-1')?.progress === 1, mission(afterEvening, 'ach-1'));
+    check('a mission far from its target is not marked achieved', !mission(afterEvening, 'ach-1')?.achieved && mission(afterEvening, 'ach-1')?.progress === 2, mission(afterEvening, 'ach-1'));
 
     console.log('\n   progress is per-guest');
     const otherProgress = await call('GET', '/me/achievements', undefined, T2);
