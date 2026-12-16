@@ -284,3 +284,96 @@ html {
         rgba(42, 25, 16, 0) 100%);
   }
 }
+
+/* ==========================================================================
+   Customer sign-in on an upright phone: the clip owns the top band and the
+   form is a sheet that slides up from the bottom over the lower two thirds.
+   The band is close to a landscape shape, so it shows the landscape cuts
+   (AuthBackdropVideo is told to keep portrait for tablets only), which also
+   gives the dark theme its sharp night-time cut on phones. Everything in this
+   block is unlayered, so it beats the Tailwind utilities in the markup.
+   ========================================================================== */
+@media (max-width: 640px) and (orientation: portrait) {
+  .cauth-backdrop,
+  .cauth-video,
+  .cauth-shade {
+    inset: 0 0 auto 0;
+    width: 100%;
+    height: 50dvh;
+    /* the clip fades out on its own, onto a page the same colour as the sheet, so there is
+       no edge wherever the sheet's top happens to land (it moves with the form's height) */
+    -webkit-mask-image: linear-gradient(180deg, #000 50%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 50%, transparent 100%);
+  }
+  .cauth-scene { background: #fbf8f6; }
+  .dark-theme .cauth-scene { background: #0e0b09; }
+  /* the cup sits right of centre in the landscape cuts */
+  .cauth-backdrop { background-image: url('/mobler-login-bg.webp'); background-position: 72% center; }
+  .dark-theme .cauth-backdrop { background-image: url('/mobler-login-bg-dark.webp'); filter: none; }
+  .cauth-video { object-position: 72% center; }
+  /* only the heading over the clip needs help: dark at the top for the header, clear mid-band */
+  .cauth-shade,
+  .dark-theme .cauth-shade {
+    background: linear-gradient(180deg, rgba(20, 12, 8, .62) 0%, rgba(20, 12, 8, .18) 45%, rgba(20, 12, 8, .5) 100%);
+  }
+
+  .cauth-main {
+    min-height: calc(100dvh - 84px);   /* below the header */
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    padding: 0;
+    /* the sheet starts its slide below the screen; without this Chrome keeps that as
+       scrollable overflow after the slide ends. It grows with the form, so nothing real is cut. */
+    overflow: clip;
+  }
+  .cauth-main > div { max-width: none; display: flex; flex-direction: column; flex: 1; }
+  /* heading centred on the seam, title only: the sheet below says what this screen is */
+  .cauth-main > div > :first-child { margin: auto 20px -28px; text-align: center; position: relative; z-index: 1; }
+  .cauth-main > div > :first-child p { display: none; }
+
+  /* No hard edge: the sheet opens with a fade from clear to its colour, so the clip
+     melts into it, and its contents slide up from below. */
+  .cauth-sheet {
+    --sheet: #fbf8f6;
+    min-height: 62dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 64px 24px calc(28px + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, transparent 0, var(--sheet) 72px);
+    color: #1E1B18;
+    animation: cauth-sheet-up .55s cubic-bezier(.2, .9, .25, 1) both;
+  }
+  .dark-theme .cauth-sheet { --sheet: #0e0b09; color: #EBE3DB; }
+  /* sign-in / sign-up is switched by the line at the bottom of each form, as in the reference */
+  .cauth-sheet > .cauth-chip { display: none; }
+  .cauth-sheet .cauth-card h2 { display: none; }
+  .cauth-sheet .cauth-card { display: flex; flex-direction: column; flex: 1; }
+  .cauth-sheet .cauth-card > p:last-child { margin-top: auto; padding-top: 28px; }
+  .cauth-sheet input { height: 54px; border-radius: 16px; }
+  .dark-theme .cauth-sheet input { background: #1a1512; border-color: #2e241c; }
+  .cauth-sheet button[type="submit"] { min-height: 54px; border-radius: 999px; margin-top: 8px; }
+  /* the sheet is the surface now: the card inside drops its own panel */
+  .cauth-sheet .cauth-card,
+  .dark-theme .cauth-sheet .cauth-card {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 6px 4px 0;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .cauth-sheet .cauth-card > .lg-light { display: none; }
+  .cauth-sheet .cauth-chip { background: rgba(128, 0, 32, .06); }
+  .dark-theme .cauth-sheet .cauth-chip { background: rgba(255, 255, 255, .05); }
+
+  .cauth-dock { display: none; }   /* it would sit on top of the sheet */
+}
+
+@keyframes cauth-sheet-up {
+  from { transform: translateY(100%); }
+  to   { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cauth-sheet { animation: none; }
+}

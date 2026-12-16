@@ -26,11 +26,11 @@ import { useEffect, useState } from 'react';
 /** Anything this shape or taller gets the portrait cut: phones, and tablets held upright. */
 const PORTRAIT_QUERY = '(max-aspect-ratio: 3/4)';
 
-function isPortrait(): boolean {
+function isPortrait(query: string): boolean {
   // Guard for a non-browser render; the landscape cut is the safe default because it is
   // the one that degrades to a sensible crop on every shape.
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia(PORTRAIT_QUERY).matches;
+  return window.matchMedia(query).matches;
 }
 
 /**
@@ -38,17 +38,21 @@ function isPortrait(): boolean {
  * at the source so it stays sharp instead of being dimmed by a CSS filter. There is no dark
  * portrait cut yet, so portrait keeps the shared clip (dimmed by the CSS).
  */
-export default function AuthBackdropVideo({ className, dark = false }: { className: string; dark?: boolean }) {
-  const [portrait, setPortrait] = useState(isPortrait);
+/**
+ * `portraitQuery`: when the portrait cut is used. The customer app shows the clip only in a
+ * short band above its phone sign-in sheet, a landscape shape, so it narrows this to tablets.
+ */
+export default function AuthBackdropVideo({ className, dark = false, portraitQuery = PORTRAIT_QUERY }: { className: string; dark?: boolean; portraitQuery?: string }) {
+  const [portrait, setPortrait] = useState(() => isPortrait(portraitQuery));
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(PORTRAIT_QUERY);
+    const mq = window.matchMedia(portraitQuery);
     const onChange = (e: MediaQueryListEvent) => setPortrait(e.matches);
     setPortrait(mq.matches);          // the viewport may have changed before this ran
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, []);
+  }, [portraitQuery]);
 
   // BASE_URL, not '/': the apps are also served under a sub-path (GitHub Pages, /shop/).
   const cut = portrait ? 'portrait' : dark ? 'dark' : 'landscape';

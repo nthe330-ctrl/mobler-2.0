@@ -50,6 +50,8 @@ function Field({ label, icon, isLight, children }: {
   );
 }
 
+const REMEMBER_KEY = 'mobler_remembered_id';
+
 export default function CustomerAuthScreen() {
   const { loginWithPassword, registerAccount } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -83,7 +85,9 @@ export default function CustomerAuthScreen() {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const [identifier, setIdentifier] = useState('');
+  // Only the phone/email is remembered, never the password.
+  const [identifier, setIdentifier] = useState(() => localStorage.getItem(REMEMBER_KEY) ?? '');
+  const [remember, setRemember] = useState(() => localStorage.getItem(REMEMBER_KEY) !== null);
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -106,7 +110,11 @@ export default function CustomerAuthScreen() {
   const handleLogin = (e: FormEvent) => {
     e.preventDefault();
     if (!identifier.trim() || !password) return setError(t('auth.errNeedIdPassword', 'Vui lòng nhập số điện thoại/email và mật khẩu'));
-    run(() => loginWithPassword(identifier.trim(), password));
+    run(async () => {
+      await loginWithPassword(identifier.trim(), password);
+      if (remember) localStorage.setItem(REMEMBER_KEY, identifier.trim());
+      else localStorage.removeItem(REMEMBER_KEY);
+    });
   };
 
   const handleRegister = (e: FormEvent) => {
@@ -154,7 +162,9 @@ export default function CustomerAuthScreen() {
       <div className="cauth-backdrop" aria-hidden="true" />
       {/* Picks the portrait or the landscape cut from the viewport's shape; see the
           component for why the choice is made in JS rather than with <source media>. */}
-      <AuthBackdropVideo className="cauth-video" dark={!isLight} />
+      {/* Phones show the clip in a landscape-shaped band above the sign-in sheet (see
+          .cauth-sheet in index.css), so only tablets held upright get the portrait cut. */}
+      <AuthBackdropVideo className="cauth-video" dark={!isLight} portraitQuery="(max-aspect-ratio: 3/4) and (min-width: 641px)" />
       <div className="cauth-shade" aria-hidden="true" />
       {/*
         The drifting boba cut-outs used to live here, over the flat tiled pattern.
@@ -203,7 +213,7 @@ export default function CustomerAuthScreen() {
       {/* pb-32/36 is what keeps the submit button clear of the floating bar once the
           taller register form has been scrolled to the bottom. Measured: ~85px of
           clearance at 390px and at 1440px. Reducing it puts the button under the bar. */}
-      <main className="relative z-10 flex min-h-[calc(100dvh-190px)] items-center justify-center px-4 pb-32 pt-2 sm:px-8 sm:pb-36 lg:justify-start lg:pl-[8%] xl:pl-[11%]">
+      <main className="cauth-main relative z-10 flex min-h-[calc(100dvh-190px)] items-center justify-center px-4 pb-32 pt-2 sm:px-8 sm:pb-36 lg:justify-start lg:pl-[8%] xl:pl-[11%]">
         <div className="w-full max-w-[420px]">
           <div className="mb-5 text-center drop-shadow-lg lg:text-left">
             <p className="mb-2 text-xs font-bold uppercase tracking-[.24em] opacity-85">
@@ -217,6 +227,8 @@ export default function CustomerAuthScreen() {
             </p>
           </div>
 
+          {/* On an upright phone this block is a sheet that slides up over the lower two thirds. */}
+          <div className="cauth-sheet">
           <div className="cauth-chip mb-3 flex rounded-2xl p-1.5 text-sm font-bold shadow-xl liquid-glass liquid-refract">
             {([
               ['login', t('auth.signIn', 'Đăng nhập'), <LogIn key="i" size={15} />],
@@ -265,6 +277,10 @@ export default function CustomerAuthScreen() {
                 <input type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••" className={inputCls} />
                 {passwordToggle}
               </Field>
+              <label className={`flex cursor-pointer items-center gap-2 text-sm ${isLight ? 'text-slate-600' : 'text-[#A48F7A]'}`}>
+                <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className={`h-4 w-4 ${isLight ? 'accent-[#800020]' : 'accent-[#D4AF37]'}`} />
+                {t('auth.rememberAccount', 'Ghi nhớ tài khoản')}
+              </label>
               <button type="submit" disabled={busy} className={submitCls}>
                 {busy ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
                 <span>{t('auth.signIn', 'Đăng nhập')}</span>
@@ -314,12 +330,13 @@ export default function CustomerAuthScreen() {
               </p>
             </form>
           )}
+          </div>
         </div>
       </main>
 
       {/* Centred with inset + margin:auto rather than -translate-x-1/2, so no keyframe
           or utility can ever double-shift it off the edge. */}
-      <nav aria-label={t('auth.featuresLabel', 'Tính năng Mobler')} className="cauth-chip fixed inset-x-3 bottom-4 z-20 mx-auto flex w-auto max-w-[560px] items-center justify-between gap-1 rounded-[20px] px-2 py-2 shadow-2xl liquid-glass liquid-refract sm:inset-x-5 sm:bottom-6 sm:gap-2 sm:rounded-[24px] sm:px-5 sm:py-3">
+      <nav aria-label={t('auth.featuresLabel', 'Tính năng Mobler')} className="cauth-dock cauth-chip fixed inset-x-3 bottom-4 z-20 mx-auto flex w-auto max-w-[560px] items-center justify-between gap-1 rounded-[20px] px-2 py-2 shadow-2xl liquid-glass liquid-refract sm:inset-x-5 sm:bottom-6 sm:gap-2 sm:rounded-[24px] sm:px-5 sm:py-3">
         {features.map(([icon, label], i) => (
           <div key={i} className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             {i > 0 && <span className="mr-1 hidden h-8 w-px shrink-0 bg-white/25 sm:mr-2 sm:block" />}
