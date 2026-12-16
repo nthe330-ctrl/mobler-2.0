@@ -33,7 +33,12 @@ function isPortrait(): boolean {
   return window.matchMedia(PORTRAIT_QUERY).matches;
 }
 
-export default function AuthBackdropVideo({ className }: { className: string }) {
+/**
+ * `dark`: the customer app's dark theme gets its own night-time landscape cut, graded dark
+ * at the source so it stays sharp instead of being dimmed by a CSS filter. There is no dark
+ * portrait cut yet, so portrait keeps the shared clip (dimmed by the CSS).
+ */
+export default function AuthBackdropVideo({ className, dark = false }: { className: string; dark?: boolean }) {
   const [portrait, setPortrait] = useState(isPortrait);
 
   useEffect(() => {
@@ -46,15 +51,17 @@ export default function AuthBackdropVideo({ className }: { className: string }) 
   }, []);
 
   // BASE_URL, not '/': the apps are also served under a sub-path (GitHub Pages, /shop/).
-  const base = import.meta.env.BASE_URL + (portrait ? 'mobler-login-bg-portrait' : 'mobler-login-bg');
+  const cut = portrait ? 'portrait' : dark ? 'dark' : 'landscape';
+  const base = import.meta.env.BASE_URL + { portrait: 'mobler-login-bg-portrait', dark: 'mobler-login-bg-dark', landscape: 'mobler-login-bg' }[cut];
 
   return (
     /*
       Every attribute here is load-bearing:
         muted + playsInline — the conditions for autoplay at all. An unmuted video is
           refused everywhere, and without playsInline iOS takes the video fullscreen.
-        loop — seamless, because each clip plays forward then backward, so its last
-          frame is its first. A straight loop of either cut visibly jumps.
+        loop — seamless: the light and portrait clips play forward then backward, and the
+          dark cut was rendered with its last frame equal to its first (the duplicate is
+          trimmed), so none of them visibly jumps.
         preload="metadata" — keeps ~700 KB off the critical path of a login screen.
         poster — the clip's own first frame, so the handover is invisible, and it is
           what stays on screen when autoplay is refused, data saver is on, or the
@@ -65,6 +72,7 @@ export default function AuthBackdropVideo({ className }: { className: string }) 
     <video
       key={base}
       className={className}
+      data-cut={cut}
       aria-hidden="true"
       autoPlay
       muted

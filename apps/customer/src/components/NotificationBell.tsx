@@ -1,13 +1,14 @@
 /**
- * A floating inbox for the screens that have no bell of their own.
+ * The inbox bell for the tabs that have no bell of their own (promotions, bookings, profile).
  *
  * The home screen carries its own bell inside its header; every other tab had none, so a
  * guest sitting on their bookings list when the shop answered saw nothing at all. This
- * renders on those screens (see App.tsx) and reads exactly the same records as the home
+ * sits in each of those tabs' top bar, next to the language button, and reads exactly the same records as the home
  * panel — the fetching, the unread count and the read-state writes all live in
  * hooks/useNotifications.ts, so the two can never drift apart.
  */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell, Check, X } from 'lucide-react';
 import { useLanguage } from '@shared/context/LanguageContext';
 import { useTheme } from '@shared/context/ThemeContext';
@@ -21,25 +22,36 @@ export default function NotificationBell() {
 
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
 
   // Clicking anywhere else closes the panel.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!panelRef.current?.contains(t) && !listRef.current?.contains(t)) setOpen(false);
     };
+    // the panel is pinned to where the button was, so close it once the page moves under it
+    const onMove = (e: Event) => { if (!listRef.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    window.addEventListener('scroll', onMove, { capture: true, passive: true });
+    window.addEventListener('resize', onMove);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', onMove, { capture: true });
+      window.removeEventListener('resize', onMove);
+    };
   }, [open]);
 
   if (!isAuthenticated) return null;
 
   return (
-    <div ref={panelRef} className="fixed top-3 right-3 z-[60]">
+    <div ref={panelRef} className="relative shrink-0">
       <button
         type="button"
         aria-label={t('notif.title', 'Thông báo')}
-        onClick={() => setOpen(o => !o)}
+        onClick={e => { setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(o => !o); }}
         className={`relative w-10 h-10 rounded-full flex items-center justify-center shadow-lg liquid-glass liquid-refract transition ${
           isLight
             ? 'bg-white/90 border-slate-200 text-slate-700 hover:bg-white'
@@ -54,9 +66,14 @@ export default function NotificationBell() {
         )}
       </button>
 
-      {open && (
+      {/* Portalled to <body>: the headers it sits in clip overflow and use backdrop-filter,
+          which would trap and cut off a fixed panel. Anchored under the button. */}
+      {open && anchor && createPortal(
         <div
-          className={`absolute right-0 mt-2 w-[min(88vw,22rem)] max-h-[70vh] overflow-y-auto rounded-2xl border shadow-2xl ${
+          ref={listRef}
+          // right edge under the bell, but never past either side of the screen (same width as the class)
+          style={{ top: anchor.bottom + 8, left: Math.min(Math.max(8, anchor.right - Math.min(window.innerWidth * 0.88, 352)), window.innerWidth - Math.min(window.innerWidth * 0.88, 352) - 8) }}
+          className={`fixed z-[70] w-[min(88vw,22rem)] max-h-[70vh] overflow-y-auto rounded-2xl border shadow-2xl ${
             isLight ? 'bg-white border-slate-200' : 'bg-[#15110E] border-[#3E3023]'
           }`}
         >
@@ -114,7 +131,8 @@ export default function NotificationBell() {
               ))}
             </ul>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

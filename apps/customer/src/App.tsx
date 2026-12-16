@@ -30,7 +30,6 @@ import { MOCK_SHOPS } from '@shared/data';
 import { CoffeeShop } from '@shared/types';
 import { api } from './services/api';
 import LanguageSelectorModal from './components/LanguageSelectorModal';
-import NotificationBell from './components/NotificationBell';
 import BookingReminderCall from './components/BookingReminderCall';
 
 const INITIAL_API_KEY =
@@ -454,16 +453,6 @@ export default function App() {
           and it closes on one tap.
         */}
         <BookingReminderCall />
-
-        {/*
-          The floating inbox. Home has its own bell in its header, and `store`/`booking`
-          are full-screen flows with their own top bars, so it renders on the remaining
-          tabs — where a guest previously had no way to learn that the shop had answered,
-          or that the booking hour had passed. Same records as the home panel.
-        */}
-        {currentView.name !== 'home'
-          && currentView.name !== 'store'
-          && currentView.name !== 'booking' && <NotificationBell />}
 
         {/* Bottom Navigation with Smart Auto-Hide */}
         {currentView.name !== 'store' && currentView.name !== 'booking' && (

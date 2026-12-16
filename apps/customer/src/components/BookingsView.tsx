@@ -1,3 +1,4 @@
+import NotificationBell from './NotificationBell';
 import { useState, useEffect, useRef } from 'react';
 import { CalendarDays, Clock, MapPin, X, QrCode, Phone, CheckCircle2, Coffee, Sparkles, Receipt, Users, Building2, Share2, Star, Camera, Loader2, Heart, MessageCircle, Send } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -313,7 +314,10 @@ export default function BookingsView({ shops, onNavigate, highlightBookingId }: 
               </p>
             </div>
           </div>
-          <LanguageControlButton variant="badge" />
+          <div className="flex items-center gap-2">
+            <LanguageControlButton variant="badge" />
+            <NotificationBell />
+          </div>
         </div>
 
         {/* Tab Switcher */}

@@ -1,3 +1,4 @@
+import NotificationBell from './NotificationBell';
 import { useState } from 'react';
 import { Gift, Coffee, MapPin, Tag, Smartphone, Sparkles, ArrowRight, CheckCircle2, Store } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -177,7 +178,10 @@ export default function PromotionsView({ onNavigate }: Props) {
             </p>
           </div>
         </div>
-        <LanguageControlButton variant="badge" />
+        <div className="flex items-center gap-2">
+          <LanguageControlButton variant="badge" />
+          <NotificationBell />
+        </div>
       </div>
 
       {/* Tabs */}

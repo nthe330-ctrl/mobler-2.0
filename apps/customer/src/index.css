@@ -109,11 +109,17 @@ html {
 /* The clip is bright cream, so dark mode dims it at the source as well as under the
    shade — a shade alone would have to be near-opaque to carry white text, and that
    would hide the video it is covering. */
-.dark-theme .cauth-video {
+/* The landscape dark theme has its own night-time cut (AuthBackdropVideo marks it
+   data-cut="dark"), already graded dark, so only the shared clips get dimmed. */
+.dark-theme .cauth-video:not([data-cut="dark"]) {
   filter: brightness(.42) saturate(.85);
 }
 .dark-theme .cauth-backdrop {
   filter: brightness(.42) saturate(.85);
+}
+/* after the rule above, which it overrides for landscape */
+@media not all and (max-aspect-ratio: 3/4) {
+  .dark-theme .cauth-backdrop { background-image: url('/mobler-login-bg-dark.webp'); filter: none; }
 }
 
 /* The shade is what buys readability. Light mode keeps the brand red but lifts the

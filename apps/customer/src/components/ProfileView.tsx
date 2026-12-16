@@ -1,3 +1,4 @@
+import NotificationBell from './NotificationBell';
 import { fillTemplate } from '@shared/locale';
 import { useState, useRef, useEffect, useMemo, ChangeEvent, DragEvent, FormEvent } from 'react';
 import { 
@@ -115,6 +116,7 @@ export default function ProfileView({ onNavigate }: Props) {
             )}
 
             <LanguageControlButton variant="badge" onDark={true} />
+            <NotificationBell />
             
             <button 
               onClick={() => setIsSettingsOpen(true)}

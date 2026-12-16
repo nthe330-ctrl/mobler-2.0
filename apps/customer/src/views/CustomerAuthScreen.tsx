@@ -154,7 +154,7 @@ export default function CustomerAuthScreen() {
       <div className="cauth-backdrop" aria-hidden="true" />
       {/* Picks the portrait or the landscape cut from the viewport's shape; see the
           component for why the choice is made in JS rather than with <source media>. */}
-      <AuthBackdropVideo className="cauth-video" />
+      <AuthBackdropVideo className="cauth-video" dark={!isLight} />
       <div className="cauth-shade" aria-hidden="true" />
       {/*
         The drifting boba cut-outs used to live here, over the flat tiled pattern.
