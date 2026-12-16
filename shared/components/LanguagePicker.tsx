@@ -71,7 +71,7 @@ export default function LanguagePicker({
         className={
           buttonClassName ??
           (glass
-            ? 'flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3.5 py-2 text-xs text-white/90 shadow-lg backdrop-blur-xl hover:bg-white/20'
+            ? 'flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-xs text-white/90 shadow-lg liquid-glass liquid-refract hover:bg-white/20'
             : 'w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm hover:border-red-600')
         }
       >

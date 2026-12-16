@@ -7,6 +7,9 @@ import { UserProvider } from './context/UserContext.tsx';
 import { AuthProvider } from './context/AuthContext.tsx';
 import ResetPasswordPage from '@shared/components/ResetPasswordPage';
 import './index.css';
+import { installLiquidGlass } from '@shared/liquidGlass';
+
+installLiquidGlass();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

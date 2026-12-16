@@ -172,7 +172,7 @@ export default function CustomerAuthScreen() {
       */}
       <header className="relative z-30 flex items-center justify-between px-5 py-5 sm:px-9 sm:py-7">
         <div className="flex items-center gap-3">
-          <div className={`flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg backdrop-blur-xl ${
+          <div className={`flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg liquid-glass ${
             isLight ? 'border-white/50 bg-white/85 text-[#800020]' : 'border-[#D4AF37]/25 bg-[#1C1613]/80 text-[#D4AF37]'
           }`}>
             <Coffee size={23} />
@@ -187,13 +187,13 @@ export default function CustomerAuthScreen() {
               light theme too, and the chip class is what follows it. */}
           <LanguagePicker
             variant="glass"
-            buttonClassName="cauth-chip flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-xl transition hover:brightness-110"
+            buttonClassName="cauth-chip flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-bold shadow-lg liquid-glass liquid-refract transition hover:brightness-110"
           />
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isLight ? t('settings.darkMode', 'Chế độ tối') : t('settings.lightMode', 'Chế độ sáng')}
-            className="cauth-chip grid h-10 w-10 place-items-center rounded-full shadow-lg backdrop-blur-xl transition hover:brightness-110"
+            className="cauth-chip grid h-10 w-10 place-items-center rounded-full shadow-lg liquid-glass liquid-refract transition hover:brightness-110"
           >
             {isLight ? <Moon size={17} /> : <Sun size={17} />}
           </button>
@@ -217,7 +217,7 @@ export default function CustomerAuthScreen() {
             </p>
           </div>
 
-          <div className="cauth-chip mb-3 flex rounded-2xl p-1.5 text-sm font-bold shadow-xl backdrop-blur-2xl">
+          <div className="cauth-chip mb-3 flex rounded-2xl p-1.5 text-sm font-bold shadow-xl liquid-glass liquid-refract">
             {([
               ['login', t('auth.signIn', 'Đăng nhập'), <LogIn key="i" size={15} />],
               ['register', t('auth.createAccount', 'Tạo tài khoản'), <UserPlus key="i" size={15} />],
@@ -230,7 +230,7 @@ export default function CustomerAuthScreen() {
                    its own cell instead of pushing the other tab out of the strip. */
                 className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl py-3 transition ${
                   tab === id
-                    ? isLight ? 'bg-white/90 text-[#800020] shadow-md backdrop-blur-xl'
+                    ? isLight ? 'bg-white/90 text-[#800020] shadow-md liquid-glass'
                               : 'bg-[#251E18] text-[#D4AF37] shadow-md'
                     : 'opacity-85 hover:bg-white/10'
                 }`}
@@ -242,14 +242,14 @@ export default function CustomerAuthScreen() {
           </div>
 
           {error && (
-            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-white/92 px-3 py-2.5 text-sm text-rose-700 shadow-lg backdrop-blur-xl">
+            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-white/92 px-3 py-2.5 text-sm text-rose-700 shadow-lg liquid-glass">
               <AlertCircle size={16} className="mt-0.5 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {tab === 'login' ? (
-            <form onSubmit={handleLogin} className="cauth-card space-y-4 rounded-[26px] p-6 shadow-2xl backdrop-blur-2xl sm:p-7">
+            <form onSubmit={handleLogin} className="cauth-card space-y-4 rounded-[26px] p-6 shadow-2xl liquid-glass sm:p-7">
               <div>
                 <h2 className={`text-xl font-black ${isLight ? 'text-slate-900' : 'text-[#EBE3DB]'}`}>
                   {t('auth.signIn', 'Đăng nhập')}
@@ -277,7 +277,7 @@ export default function CustomerAuthScreen() {
               </p>
             </form>
           ) : (
-            <form onSubmit={handleRegister} className="cauth-card space-y-4 rounded-[26px] p-6 shadow-2xl backdrop-blur-2xl sm:p-7">
+            <form onSubmit={handleRegister} className="cauth-card space-y-4 rounded-[26px] p-6 shadow-2xl liquid-glass sm:p-7">
               <div>
                 <h2 className={`text-xl font-black ${isLight ? 'text-slate-900' : 'text-[#EBE3DB]'}`}>
                   {t('auth.createAccount', 'Tạo tài khoản')}
@@ -319,7 +319,7 @@ export default function CustomerAuthScreen() {
 
       {/* Centred with inset + margin:auto rather than -translate-x-1/2, so no keyframe
           or utility can ever double-shift it off the edge. */}
-      <nav aria-label={t('auth.featuresLabel', 'Tính năng Mobler')} className="cauth-chip fixed inset-x-3 bottom-4 z-20 mx-auto flex w-auto max-w-[560px] items-center justify-between gap-1 rounded-[20px] px-2 py-2 shadow-2xl backdrop-blur-2xl sm:inset-x-5 sm:bottom-6 sm:gap-2 sm:rounded-[24px] sm:px-5 sm:py-3">
+      <nav aria-label={t('auth.featuresLabel', 'Tính năng Mobler')} className="cauth-chip fixed inset-x-3 bottom-4 z-20 mx-auto flex w-auto max-w-[560px] items-center justify-between gap-1 rounded-[20px] px-2 py-2 shadow-2xl liquid-glass liquid-refract sm:inset-x-5 sm:bottom-6 sm:gap-2 sm:rounded-[24px] sm:px-5 sm:py-3">
         {features.map(([icon, label], i) => (
           <div key={i} className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             {i > 0 && <span className="mr-1 hidden h-8 w-px shrink-0 bg-white/25 sm:mr-2 sm:block" />}

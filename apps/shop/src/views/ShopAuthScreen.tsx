@@ -159,11 +159,11 @@ export default function ShopAuthScreen() {
       */}
       <header className="relative z-30 flex items-center justify-between px-5 py-5 sm:px-9 sm:py-7">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/50 bg-white/80 text-red-700 shadow-lg backdrop-blur-xl"><CupSoda size={23} /></div>
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/80 text-red-700 shadow-lg liquid-glass"><CupSoda size={23} /></div>
           <div><p className="font-black leading-tight tracking-tight">Mobler Shop</p><p className="text-xs text-white/75">{t('shop.auth.appForShops')}</p></div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="hidden items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs text-white/85 shadow-lg backdrop-blur-xl sm:flex"><Sparkles size={14} /> {t('shop.auth.workspace')}</div>
+          <div className="hidden items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs text-white/85 shadow-lg liquid-glass liquid-refract sm:flex"><Sparkles size={14} /> {t('shop.auth.workspace')}</div>
           {/* Stays visible at every width, unlike the chip beside it: this is the screen a
               staff member lands on, and if they cannot read it this is the only control
               that helps. */}
@@ -178,13 +178,13 @@ export default function ShopAuthScreen() {
             <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{t('shop.auth.headline')}</h1>
             <p className="mt-2 text-sm text-white/85">{t('shop.auth.tagline')}</p>
           </div>
-          <div className="mb-3 flex rounded-2xl border border-white/35 bg-white/15 p-1.5 text-sm font-bold shadow-xl backdrop-blur-2xl">
+          <div className="mb-3 flex rounded-2xl bg-white/15 p-1.5 text-sm font-bold shadow-xl liquid-glass liquid-refract">
             {([['login', t('shop.auth.login'), <LogIn key="i" size={15} />], ['register', t('shop.auth.register'), <UserPlus key="i" size={15} />]] as const).map(([id, label, icon]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => { setTab(id); setError(null); }}
-                className={`flex-1 rounded-xl py-3 flex items-center justify-center gap-2 transition ${tab === id ? 'bg-white/90 text-red-700 shadow-md backdrop-blur-xl' : 'text-white/90 hover:bg-white/10'}`}
+                className={`flex-1 rounded-xl py-3 flex items-center justify-center gap-2 transition ${tab === id ? 'bg-white/90 text-red-700 shadow-md liquid-glass' : 'text-white/90 hover:bg-white/10'}`}
               >
                 {icon} {label}
               </button>
@@ -192,14 +192,14 @@ export default function ShopAuthScreen() {
           </div>
 
           {error && (
-            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-white/90 px-3 py-2.5 text-sm text-rose-700 shadow-lg backdrop-blur-xl">
+            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-white/90 px-3 py-2.5 text-sm text-rose-700 shadow-lg liquid-glass">
               <AlertCircle size={16} className="mt-0.5 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {tab === 'login' ? (
-            <form onSubmit={onLogin} className="shop-glass-card rounded-[28px] border border-white/75 p-6 shadow-2xl shadow-rose-950/25 backdrop-blur-2xl sm:p-7 space-y-4">
+            <form onSubmit={onLogin} className="shop-glass-card rounded-[28px] p-6 shadow-2xl shadow-rose-950/25 liquid-glass sm:p-7 space-y-4">
               <div>
                 <h2 className="text-xl font-black text-gray-900">{t('shop.auth.loginTitle')}</h2>
                 <p className="text-sm text-gray-600 mt-1">{t('shop.auth.loginHint')}</p>
@@ -224,7 +224,7 @@ export default function ShopAuthScreen() {
             // the light card, so it read as a broken form rather than a scrollable one. The
             // page scrolls instead, and main's bottom padding keeps the submit button clear
             // of the floating dock.
-            <form onSubmit={onRegister} className="shop-glass-card rounded-[28px] border border-white/75 p-6 shadow-2xl shadow-rose-950/25 backdrop-blur-2xl sm:p-7 space-y-5">
+            <form onSubmit={onRegister} className="shop-glass-card rounded-[28px] p-6 shadow-2xl shadow-rose-950/25 liquid-glass sm:p-7 space-y-5">
               <div>
                 <h2 className="text-xl font-black text-gray-900">{t('shop.auth.register')}</h2>
                 <p className="text-sm text-gray-500 mt-1">{t('shop.auth.registerHint')}</p>
@@ -280,7 +280,7 @@ export default function ShopAuthScreen() {
           switches the animation off.
           Each cell is flex-1 min-w-0 with a truncating label, so a longer string can shrink
           instead of pushing a sibling out of the bar. */}
-      <nav aria-label={t('shop.auth.featuresLabel')} className="shop-floating-dock fixed inset-x-3 bottom-4 z-20 mx-auto flex w-auto max-w-[720px] items-center justify-between gap-1 rounded-[20px] border border-white/40 bg-white/20 px-2 py-2 shadow-2xl shadow-rose-950/25 backdrop-blur-2xl sm:inset-x-5 sm:bottom-7 sm:gap-2 sm:rounded-[24px] sm:px-6 sm:py-3.5">
+      <nav aria-label={t('shop.auth.featuresLabel')} className="shop-floating-dock fixed inset-x-3 bottom-4 z-20 mx-auto flex w-auto max-w-[720px] items-center justify-between gap-1 rounded-[20px] bg-white/20 px-2 py-2 shadow-2xl shadow-rose-950/25 liquid-glass liquid-refract sm:inset-x-5 sm:bottom-7 sm:gap-2 sm:rounded-[24px] sm:px-6 sm:py-3.5">
         {([[Bell, t('shop.auth.featureInstant'), t('shop.auth.featureNotify')], [CalendarCheck, t('shop.auth.featureSchedule'), t('shop.auth.featureScheduleShort')], [Radio, t('shop.auth.featureSync'), t('shop.auth.featureSyncShort')]] as const).map(([Icon, long, short], i) => (
           <div key={long} className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             {i > 0 && <span className="mr-1 hidden h-8 w-px shrink-0 bg-white/30 sm:mr-2 sm:block" />}

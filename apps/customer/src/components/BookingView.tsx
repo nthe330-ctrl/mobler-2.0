@@ -890,8 +890,8 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
       {/* Top Header */}
       <div className={`border-b px-4 py-3.5 sticky top-0 z-30 shadow-sm transition-all ${
         isLight 
-          ? 'bg-white/95 backdrop-blur-md border-red-200 text-[#1E1B18]' 
-          : 'bg-[#120E0C]/95 backdrop-blur-md border-[#3E3023] text-[#EBE3DB]'
+          ? 'bg-white/95 liquid-glass border-red-200 text-[#1E1B18]' 
+          : 'bg-[#120E0C]/95 liquid-glass border-[#3E3023] text-[#EBE3DB]'
       }`}>
         <div className="w-full max-w-4xl mx-auto flex items-center justify-between">
           <button 
@@ -2201,7 +2201,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
       {/* 1a. Thanh dưới: CHỌN NGÀY */}
       {step === 'date' && (
         <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl pb-[env(safe-area-inset-bottom,0px)] ${
-          isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+          isLight ? 'bg-white/95 liquid-glass border-red-300' : 'bg-[#120E0C]/95 liquid-glass border-[#4A3B2C]'
         }`}>
           <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
             <div className="flex items-center justify-between mb-2.5 px-1">
@@ -2234,7 +2234,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
         const timeOk = isTimeSelectable(selectedDate, selectedTime);
         return (
           <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl pb-[env(safe-area-inset-bottom,0px)] ${
-            isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+            isLight ? 'bg-white/95 liquid-glass border-red-300' : 'bg-[#120E0C]/95 liquid-glass border-[#4A3B2C]'
           }`}>
             <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
               <div className="flex items-center justify-between mb-2.5 px-1">
@@ -2288,7 +2288,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
         const canContinue = !!selectedTable && isCurrentTableAvailable;
         return (
           <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl transition-all pb-[env(safe-area-inset-bottom,0px)] ${
-            isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+            isLight ? 'bg-white/95 liquid-glass border-red-300' : 'bg-[#120E0C]/95 liquid-glass border-[#4A3B2C]'
           }`}>
             <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
               <div className="flex justify-between items-center mb-2.5 px-1">
@@ -2383,7 +2383,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
       {/* 2. Bar for Step: MENU */}
       {step === 'menu' && (
         <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl transition-all pb-[env(safe-area-inset-bottom,0px)] ${
-          isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+          isLight ? 'bg-white/95 liquid-glass border-red-300' : 'bg-[#120E0C]/95 liquid-glass border-[#4A3B2C]'
         }`}>
           <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
             <div className="flex justify-between items-center mb-3 px-1">
@@ -2420,7 +2420,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
       {/* 3. Bar for Step: CONFIRM */}
       {step === 'confirm' && (
         <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl transition-all pb-[env(safe-area-inset-bottom,0px)] ${
-          isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+          isLight ? 'bg-white/95 liquid-glass border-red-300' : 'bg-[#120E0C]/95 liquid-glass border-[#4A3B2C]'
         }`}>
           <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
             <div className="flex justify-between items-center mb-3 px-1">
@@ -2456,7 +2456,7 @@ export default function BookingView({ id, shops, initialVoucher, editBooking, on
       {/* 4. Bar for Step: PAYMENT */}
       {step === 'payment' && (
         <div className={`fixed bottom-0 left-0 right-0 w-full z-40 border-t shadow-2xl transition-all pb-[env(safe-area-inset-bottom,0px)] ${
-          isLight ? 'bg-white/95 backdrop-blur-xl border-red-300' : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C]'
+          isLight ? 'bg-white/95 liquid-glass border-red-300' : 'bg-[#120E0C]/95 liquid-glass border-[#4A3B2C]'
         }`}>
           <div className="w-full max-w-4xl mx-auto p-4 md:px-6 md:py-3.5">
             <button 

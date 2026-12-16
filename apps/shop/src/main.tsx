@@ -5,6 +5,9 @@ import { ShopAuthProvider } from './context/ShopAuthContext';
 import { LanguageProvider } from '@shared/context/LanguageContext';
 import ResetPasswordPage from '@shared/components/ResetPasswordPage';
 import './index.css';
+import { installLiquidGlass } from '@shared/liquidGlass';
+
+installLiquidGlass();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

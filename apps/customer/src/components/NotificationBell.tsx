@@ -40,7 +40,7 @@ export default function NotificationBell() {
         type="button"
         aria-label={t('notif.title', 'Thông báo')}
         onClick={() => setOpen(o => !o)}
-        className={`relative w-10 h-10 rounded-full flex items-center justify-center border shadow-lg backdrop-blur-xl transition ${
+        className={`relative w-10 h-10 rounded-full flex items-center justify-center shadow-lg liquid-glass liquid-refract transition ${
           isLight
             ? 'bg-white/90 border-slate-200 text-slate-700 hover:bg-white'
             : 'bg-[#1A1512]/90 border-[#3E3023] text-stone-200 hover:bg-[#241C17]'

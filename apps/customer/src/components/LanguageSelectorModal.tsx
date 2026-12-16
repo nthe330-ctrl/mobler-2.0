@@ -155,7 +155,7 @@ export function LanguageControlButton({
 
   if (variant === 'pills') {
     return (
-      <div className={`flex items-center gap-1 p-1 rounded-xl border backdrop-blur-md ${
+      <div className={`flex items-center gap-1 p-1 rounded-xl liquid-glass ${
         isLight ? 'bg-white/90 border-red-300/60 shadow-sm' : 'bg-[#1A1510]/90 border-[#4A3B2C]'
       } ${className}`}>
         {SUPPORTED_LANGUAGES.map(opt => {

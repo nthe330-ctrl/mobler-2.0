@@ -1,10 +1,9 @@
 /**
- * Mobler — glass surface for the floating bottom bar
- * ==================================================
+ * Mobler — Liquid Glass material
+ * =============================
  *
- * Scope is deliberately small: the only thing using this is the customer app's floating
- * bottom navigation (`glass-nav` in apps/customer/src/App.tsx). Everything else in both apps
- * keeps the styling it already had.
+ * `glass-nav` tints the customer app's floating bottom bar; `.liquid-glass` (further down) is
+ * the shared Liquid Glass material for bars, chips and cards in both apps.
  *
  * It hooks onto `.light-theme` / `.dark-theme`, the classes ThemeContext already puts on
  * <html>, so the existing theme toggle keeps working untouched.
@@ -37,35 +36,22 @@
   :root,
   .light-theme {
     --surface: 255 255 255;
-    --line: 128 0 32;            /* #800020, the light-mode brand red */
-    --line-alpha-strong: 0.22;
     --glass-alpha-nav: 0.88;
-    --sheen: 255 255 255;
-    --sheen-alpha: 0.6;
     --shadow-soft: 0 10px 28px -14px rgb(128 0 32 / 0.22), 0 2px 8px -4px rgb(128 0 32 / 0.12);
   }
 
   .dark-theme {
     --surface: 37 30 24;         /* #251E18, warm brown */
-    --line: 74 59 44;            /* #4A3B2C */
-    --line-alpha-strong: 0.95;
     --glass-alpha-nav: 0.82;
-    --sheen: 255 255 255;
-    --sheen-alpha: 0.07;
     --shadow-soft: 0 10px 30px -12px rgb(0 0 0 / 0.75), 0 2px 8px -4px rgb(0 0 0 / 0.5);
   }
 
-  /* The bar itself. It sets only its surface — background, border, shadow, blur — and leaves
-   * shape, size, position and spacing to the utilities in the markup. */
+  /* The bar itself: tint and depth only. Blur, refraction and lighting come from
+   * `.liquid-glass` below, which the markup puts on the same element. */
   .glass-nav {
-    -webkit-backdrop-filter: blur(32px) saturate(150%);
-    backdrop-filter: blur(32px) saturate(150%);
+    --lg-blur: 24px;
     background-color: rgb(var(--surface) / var(--glass-alpha-nav));
-    border: 1px solid rgb(var(--line) / var(--line-alpha-strong));
-    /* the inset line along the top edge is what reads as glass catching light */
-    box-shadow:
-      inset 0 1px 0 rgb(var(--sheen) / var(--sheen-alpha)),
-      var(--shadow-soft);
+    box-shadow: var(--shadow-soft);
   }
 
   /* Without backdrop-filter (older Firefox, some embedded webviews) drop the transparency
@@ -77,11 +63,71 @@
   /* A blurred layer is cheap on desktop and not on a mid-range phone, so narrow screens get
    * a lighter blur and lean on opacity instead. */
   @media (max-width: 640px) {
-    .glass-nav {
-      -webkit-backdrop-filter: blur(22px) saturate(150%);
-      backdrop-filter: blur(22px) saturate(150%);
-    }
+    .glass-nav { --lg-blur: 18px; }
     :root, .light-theme { --glass-alpha-nav: 0.92; }
     .dark-theme         { --glass-alpha-nav: 0.88; }
+  }
+
+  /* ==========================================================================
+   * Liquid Glass material
+   * --------------------------------------------------------------------------
+   * One class, `.liquid-glass`, on any surface. The surface keeps its own tint
+   * (bg-* utilities or its own class), so themes and text contrast stay as they were.
+   * The optics are computed in shared/liquidGlass.ts from a curved bevel:
+   *   canvas.lg-light  Fresnel rim, specular, internal bounce, caustic, shading
+   *   --lg-filter      per-surface Snell refraction map (`.liquid-refract`, Chromium)
+   * The canvas sits at z-index -1 inside an isolated stack: above the tint, below the
+   * content, so the lighting never covers text.
+   * Per-surface knobs: --lg-blur, --lg-thickness (1 = bevel-deep).
+   * ======================================================================== */
+
+  :root, .light-theme {
+    --lg-light: 1;
+    --lg-shade: 0.06;
+  }
+  .dark-theme {
+    --lg-light: 0.45;
+    --lg-shade: 0.18;
+  }
+
+  .liquid-glass {
+    position: relative; /* fixed/sticky/absolute utilities in the markup still win */
+    isolation: isolate;
+    -webkit-backdrop-filter: blur(var(--lg-blur, 14px)) saturate(165%);
+    backdrop-filter: blur(var(--lg-blur, 14px)) saturate(165%);
+    transition: scale 0.45s cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+
+  .lg-light {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  :is(button, a, [role="button"]).liquid-glass:active { scale: 0.96; }
+
+  /* Refraction: html.lg-refract-ok is set only on Chromium with a fine pointer (a filtered
+   * backdrop re-renders every scroll frame, which a phone GPU pays for). Blur stays light so
+   * the bent background is still visible; the fallback keeps the property valid before the
+   * map exists. */
+  .lg-refract-ok .liquid-refract {
+    -webkit-backdrop-filter: var(--lg-filter, blur(0px)) blur(calc(var(--lg-blur, 14px) * 0.3)) saturate(170%);
+    backdrop-filter: var(--lg-filter, blur(0px)) blur(calc(var(--lg-blur, 14px) * 0.3)) saturate(170%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .liquid-glass { transition: none; }
+    :is(button, a, [role="button"]).liquid-glass:active { scale: none; }
+  }
+
+  /* Asked for less transparency or more contrast: keep the tint, drop see-through and sheen. */
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .liquid-glass,
+    .lg-refract-ok .liquid-refract { -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .lg-light { display: none; }
   }
 }

@@ -904,10 +904,10 @@ export default function HomeView({
       </div>
 
       {/* Sticky Search & Discovery Toolbar (Pins cleanly to top-0 when scrolling, completely jitter-free) */}
-      <div className={`sticky top-0 z-30 py-2.5 px-4 md:px-8 border-b shadow-md backdrop-blur-xl ${
+      <div className={`sticky top-0 z-30 py-2.5 px-4 md:px-8 border-b shadow-md liquid-glass ${
         isLight 
           ? 'bg-[#800020]/95 text-white border-red-700/60' 
-          : 'bg-[#120E0C]/95 backdrop-blur-xl border-[#4A3B2C] text-[#EBE3DB]'
+          : 'bg-[#120E0C]/95 border-[#4A3B2C] text-[#EBE3DB]'
       }`}>
         <div className="max-w-7xl mx-auto w-full">
 

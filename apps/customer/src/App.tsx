@@ -469,7 +469,7 @@ export default function App() {
         {currentView.name !== 'store' && currentView.name !== 'booking' && (
           <nav 
             aria-label="Bottom Navigation Bar"
-            className={`glass-nav fixed z-50 left-1/2 -translate-x-1/2 bottom-[max(0.75rem,env(safe-area-inset-bottom))] w-[min(30rem,calc(100%-1.5rem))] rounded-full transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] will-change-transform motion-reduce:transition-none motion-reduce:duration-0 ${
+            className={`glass-nav liquid-glass liquid-refract fixed z-50 left-1/2 -translate-x-1/2 bottom-[max(0.75rem,env(safe-area-inset-bottom))] w-[min(30rem,calc(100%-1.5rem))] rounded-full transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] will-change-transform motion-reduce:transition-none motion-reduce:duration-0 ${
               isNavHidden ? 'translate-y-[150%] pointer-events-none' : 'translate-y-0'
             }`}
           >

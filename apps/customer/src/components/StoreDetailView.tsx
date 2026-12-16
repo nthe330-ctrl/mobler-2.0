@@ -512,7 +512,7 @@ export default function StoreDetailView({ id, shops, appliedVoucher, hasValidKey
 
           {/* Sticky Footer Actions */}
           <div className={`fixed lg:absolute bottom-0 right-0 w-full lg:w-[450px] xl:w-[480px] p-4 sm:p-5 border-t grid grid-cols-2 gap-3 z-30 ${
-            isLight ? 'bg-[#F8F7F4]/95 backdrop-blur-md border-black/10' : 'bg-[#181310]/95 backdrop-blur-md border-white/10'
+            isLight ? 'bg-[#F8F7F4]/95 liquid-glass border-black/10' : 'bg-[#181310]/95 liquid-glass border-white/10'
           }`}>
             <button 
               onClick={() => setShowMenu(true)}

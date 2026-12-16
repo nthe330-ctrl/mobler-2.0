@@ -42,7 +42,7 @@ export default function ProfileView({ onNavigate }: Props) {
       <div className={`pt-12 pb-6 px-4 md:px-8 relative overflow-hidden transition-all duration-300 ${
         isLight 
           ? 'bg-gradient-to-r from-[#800020] via-[#6B0D1B] to-[#4A0E17] text-white border-b-2 border-red-700/60 shadow-md' 
-          : 'bg-[#120E0C]/80 backdrop-blur-md border-b border-[#4A3B2C] text-[#EBE3DB]'
+          : 'bg-[#120E0C]/80 liquid-glass border-b border-[#4A3B2C] text-[#EBE3DB]'
       }`}>
         {!isLight && <div className="absolute inset-0 bg-gradient-to-br from-[#120E0C] to-[#1A1510] opacity-90"></div>}
         
@@ -135,8 +135,8 @@ export default function ProfileView({ onNavigate }: Props) {
       {/* Tabs */}
       <div className={`sticky top-0 z-10 transition-all duration-300 border-b ${
         isLight 
-          ? 'bg-white/95 backdrop-blur-md shadow-[0_4px_15px_rgba(128,0,32,0.06)] border-red-800/30' 
-          : 'bg-[#120E0C]/90 backdrop-blur-md shadow-[0_4px_15px_rgba(0,0,0,0.5)] border-[#4A3B2C]'
+          ? 'bg-white/95 liquid-glass shadow-[0_4px_15px_rgba(128,0,32,0.06)] border-red-800/30' 
+          : 'bg-[#120E0C]/90 liquid-glass shadow-[0_4px_15px_rgba(0,0,0,0.5)] border-[#4A3B2C]'
       }`}>
         <div className="max-w-5xl mx-auto w-full flex px-1">
           <button 
